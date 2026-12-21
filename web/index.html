@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#fff9f0">
+    <title>Twiggy Genie — order with a little magic</title>
+    <link rel="stylesheet" href="/styles.css">
+  </head>
+  <body>
+    <div id="auth" class="auth-shell">
+      <section class="auth-card">
+        <a class="brand" href="#"><span class="brand-mark">t</span><span>twiggy<span class="brand-light"> genie</span></span></a>
+        <p class="eyebrow">YOUR FOOD, YOUR WAY</p>
+        <h1>A little magic.<br>Something delicious.</h1>
+        <p class="muted">Tell Genie what you’re craving. Your dietary needs and allergies are checked at every step.</p>
+        <div class="auth-tabs">
+          <button class="tab active" id="login-tab">Log in</button>
+          <button class="tab" id="signup-tab">Create account</button>
+        </div>
+        <form id="auth-form">
+          <label>Email<input name="email" type="email" autocomplete="email" required></label>
+          <label>Password<input name="password" type="password" minlength="10" autocomplete="current-password" required></label>
+          <div class="signup-fields hidden">
+            <label>City
+              <select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select>
+            </label>
+            <label>Diet
+              <select name="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select>
+            </label>
+            <label>Allergens <input name="allergens" placeholder="e.g. peanuts, dairy"></label>
+            <label>Default budget (₹) <input name="budget" type="number" min="1" value="500"></label>
+            <label>Delivery address <input name="address" placeholder="Flat, street, locality"></label>
+          </div>
+          <p class="form-error" id="auth-error"></p>
+          <button class="button primary full" type="submit" id="auth-submit">Log in</button>
+        </form>
+        <p class="auth-foot">Need an evaluation token? <button class="text-button" id="eval-token">Create test token</button></p>
+      </section>
+      <aside class="auth-art"><div class="food-orbit">🥗</div><div class="food-orbit small">🌶️</div><div class="art-copy"><span>Cravings, meet<br>their match.</span><small>Thoughtful picks, safer orders.</small></div></aside>
+    </div>
+
+    <div id="app" class="app-shell hidden">
+      <header class="topbar">
+        <a class="brand" href="#"><span class="brand-mark">t</span><span>twiggy<span class="brand-light"> genie</span></span></a>
+        <div class="topbar-right"><span id="profile-chip" class="profile-chip"></span><button class="icon-button" id="profile-button" title="Profile">⚙</button><button class="text-button" id="logout">Log out</button></div>
+      </header>
+      <main class="workspace">
+        <section class="chat-column">
+          <div class="chat-heading"><div><p class="eyebrow">YOUR PERSONAL FOOD GUIDE</p><h1>What sounds good?</h1></div><span class="online"><i></i> Genie is ready</span></div>
+          <div class="suggestions" id="suggestions">
+            <button>Spicy veg under ₹300</button><button>Jain dinner for two</button><button>Something here in 30 mins</button>
+          </div>
+          <div id="chat" class="chat-log" aria-live="polite">
+            <div class="message genie"><span class="avatar">g</span><div class="bubble">Hey! Tell me what you’re in the mood for. I’ll check your preferences and keep you in control before anything gets ordered.</div></div>
+          </div>
+          <form id="chat-form" class="composer">
+            <textarea id="message" rows="1" placeholder="Try “something spicy, vegetarian, under ₹300…”" aria-label="Message Genie"></textarea>
+            <button class="send-button" id="send" type="submit" aria-label="Send message">↑</button>
+            <div class="composer-note">Genie checks your dietary profile before adding anything.</div>
+          </form>
+        </section>
+        <aside class="side-column">
+          <section class="panel cart-panel">
+            <div class="panel-title"><div><span class="eyebrow">YOUR ORDER</span><h2>Cart <span id="cart-count" class="count-pill">0</span></h2></div><button id="clear-cart" class="text-button">Clear</button></div>
+            <div id="cart-items" class="cart-items"><div class="empty-state"><span>🥡</span><p>Your next favourite goes here.</p><small>Ask Genie or explore restaurants below.</small></div></div>
+            <div class="cart-total"><span>Subtotal</span><strong id="cart-subtotal">₹0</strong></div>
+            <div id="preview" class="preview-box hidden"></div>
+          </section>
+          <section class="panel explore-panel">
+            <div class="panel-title"><div><span class="eyebrow">GOOD THINGS NEARBY</span><h2>Explore</h2></div><button class="icon-button" id="refresh-restaurants" title="Refresh">↻</button></div>
+            <div class="search-row"><input id="restaurant-search" placeholder="Restaurant or cuisine"><button class="search-button" id="search-restaurants">⌕</button></div>
+            <div id="restaurants" class="restaurant-list"><div class="loading">Finding good things…</div></div>
+          </section>
+        </aside>
+      </main>
+      <div id="profile-modal" class="modal hidden">
+        <form id="profile-form" class="modal-card">
+          <button type="button" class="modal-close" id="close-profile">×</button><p class="eyebrow">YOUR PREFERENCES</p><h2>Profile &amp; safety</h2>
+          <label>City<select name="city"><option>Bengaluru</option><option>Mumbai</option><option>Delhi</option><option>Hyderabad</option><option>Chennai</option><option>Pune</option></select></label>
+          <label>Diet<select name="diet"><option value="veg">Vegetarian</option><option value="jain">Jain</option><option value="eggetarian">Eggetarian</option><option value="nonveg">Non-vegetarian</option></select></label>
+          <label>Allergens<input name="allergens" placeholder="e.g. peanuts, dairy"></label>
+          <label>Default budget (₹)<input name="budget" type="number" min="1"></label>
+          <label>Delivery address<input name="address" placeholder="Flat, street, locality"></label>
+          <p class="form-error" id="profile-error"></p><button class="button primary full" type="submit">Save preferences</button>
+        </form>
+      </div>
+      <div id="toast" class="toast hidden"></div>
+    </div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
