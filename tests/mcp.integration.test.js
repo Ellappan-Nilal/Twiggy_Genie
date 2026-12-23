@@ -171,11 +171,35 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     const orderTool = await callTool("place_order", { confirmationId: preview.confirmationId }, 9);
     const order = JSON.parse(orderTool.structuredContent.result);
     assert.equal(order.status, "PLACED");
+    assert.deepEqual(order.payment, {
+      method: "cash_on_delivery",
+      status: "DUE_ON_DELIVERY"
+    });
     const ordersResponse = await fetch(`${baseUrl}/api/orders`, {
       headers: { authorization: `Bearer ${token}` }
     });
     assert.equal(ordersResponse.status, 200);
     assert.equal((await ordersResponse.json())[0].id, order.id);
+
+    await callTool("add_to_cart", { dishId: dish.id, quantity: 1 }, 11);
+    const demoPreviewTool = await callTool("preview_order", {}, 12);
+    const demoPreview = JSON.parse(demoPreviewTool.structuredContent.result);
+    const demoOrderResponse = await fetch(`${baseUrl}/api/orders`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json"
+      },
+      body: JSON.stringify({
+        confirmationId: demoPreview.confirmationId,
+        paymentMethod: "demo_card"
+      })
+    });
+    assert.equal(demoOrderResponse.status, 201);
+    assert.deepEqual((await demoOrderResponse.json()).payment, {
+      method: "demo_card",
+      status: "SIMULATED"
+    });
     const replay = await callTool("place_order", { confirmationId: preview.confirmationId }, 10);
     assert.equal(replay.isError, true);
   } finally {

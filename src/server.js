@@ -62,7 +62,7 @@ const toolDescriptions = {
   clear_cart: "Clear the authenticated user's cart.",
   view_cart: "View the authenticated user's cart and subtotal.",
   preview_order: "Create a short-lived confirmation id for the current cart. Explicit approval is required above ₹2,000.",
-  place_order: "Place an order only with an unexpired confirmation id from preview_order.",
+  place_order: "Place an order only with an unexpired confirmation id from preview_order. Optional payment method: demo UPI/card (simulated, no charge) or cash on delivery.",
   track_order: "Track an order belonging to the authenticated user.",
   cancel_order: "Cancel an eligible order belonging to the authenticated user."
 };
@@ -156,7 +156,13 @@ app.post("/api/orders/preview", requireAuth, async (req, res) => {
   catch (error) { sendError(res, error); }
 });
 app.post("/api/orders", requireAuth, async (req, res) => {
-  try { res.status(201).json(await commerce.placeOrder(req.user.id, req.body?.confirmationId)); }
+  try {
+    res.status(201).json(await commerce.placeOrder(
+      req.user.id,
+      req.body?.confirmationId,
+      req.body?.paymentMethod
+    ));
+  }
   catch (error) { sendError(res, error); }
 });
 app.get("/api/orders/:id", requireAuth, async (req, res) => {

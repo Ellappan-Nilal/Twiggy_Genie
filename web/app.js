@@ -8,6 +8,7 @@ let user = null;
 let signupMode = false;
 let conversationId = crypto.randomUUID();
 let activeOrderId = "";
+let checkoutPreview = null;
 let toastTimer;
 
 function applyTheme(theme) {
@@ -54,10 +55,13 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && $("#menu-button").getAttribute("aria-expanded") === "true") {
+  if (event.key !== "Escape") return;
+  if ($("#menu-button").getAttribute("aria-expanded") === "true") {
     setMenuOpen(false);
     $("#menu-button").focus();
   }
+  if (!$("#checkout-modal").classList.contains("hidden")) closeCheckout();
+  if (!$("#profile-modal").classList.contains("hidden")) $("#profile-modal").classList.add("hidden");
 });
 
 $("#theme-toggle").addEventListener("click", () => {
@@ -221,10 +225,20 @@ async function loadOrders() {
         dateStyle: "medium",
         timeStyle: "short"
       }).format(new Date(order.createdAt))}`;
+      const payment = document.createElement("small");
+      payment.className = "order-payment";
+      if (order.payment?.method === "cash_on_delivery") {
+        payment.textContent = "Cash on delivery";
+      } else if (order.payment?.method === "demo_upi" || order.payment?.method === "demo_card") {
+        const method = order.payment.method === "demo_upi" ? "UPI" : "Card";
+        payment.textContent = `${method} · simulated, no charge`;
+      } else {
+        payment.textContent = "Payment details unavailable";
+      }
       const status = document.createElement("span");
       status.className = `order-status status-${order.status.toLowerCase()}`;
       status.textContent = order.status.replaceAll("_", " ");
-      details.append(title, description, status);
+      details.append(title, description, payment, status);
       const total = document.createElement("strong");
       total.textContent = `₹${order.total}`;
       card.append(details, total);
@@ -241,6 +255,7 @@ async function loadOrders() {
 function renderCart(cart) {
   $("#cart-count").textContent = cart.itemCount;
   $("#cart-subtotal").textContent = `₹${cart.subtotal}`;
+  $("#checkout-button").disabled = cart.items.length === 0;
   const container = $("#cart-items");
   container.replaceChildren();
   if (!cart.items.length) {
@@ -275,6 +290,154 @@ function renderCart(cart) {
     container.append(row);
   }
 }
+
+function renderCheckoutSummary(cart) {
+  const summary = $("#checkout-cart-summary");
+  summary.replaceChildren();
+  for (const item of cart.items) {
+    const row = document.createElement("div");
+    row.className = "checkout-line";
+    const name = document.createElement("span");
+    name.textContent = `${item.quantity} × ${item.name}`;
+    const price = document.createElement("strong");
+    price.textContent = `₹${item.price * item.quantity}`;
+    row.append(name, price);
+    summary.append(row);
+  }
+  const total = document.createElement("div");
+  total.className = "checkout-total";
+  total.textContent = `Subtotal · ₹${cart.subtotal}`;
+  summary.append(total);
+}
+
+async function openCheckout() {
+  try {
+    const cart = await request("/api/cart");
+    if (!cart.items.length) {
+      showToast("Add an item to your cart before checkout.");
+      return;
+    }
+    checkoutPreview = null;
+    renderCheckoutSummary(cart);
+    $("#payment-method").value = "";
+    $("#approve-over-2000").checked = false;
+    $("#checkout-approval-wrap").classList.add("hidden");
+    $("#checkout-error").textContent = "";
+    $("#checkout-confirmation").classList.add("hidden");
+    $("#checkout-preview").textContent = "Review order";
+    updateCheckoutPaymentCopy();
+    $("#checkout-modal").classList.remove("hidden");
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function updateCheckoutPaymentCopy() {
+  const method = $("#payment-method").value;
+  const note = $("#checkout-payment-note");
+  const submit = $("#checkout-submit");
+  if (method === "cash_on_delivery") {
+    note.textContent = "Pay the restaurant when your order is delivered.";
+    submit.textContent = checkoutPreview ? `Place order · ₹${checkoutPreview.total} (cash on delivery)` : "Place order (cash on delivery)";
+  } else if (method === "demo_upi" || method === "demo_card") {
+    const label = method === "demo_upi" ? "UPI" : "card";
+    note.textContent = "Demo payment only: no money is charged and no payment details are collected.";
+    submit.textContent = checkoutPreview
+      ? `Simulate ${label} payment · ₹${checkoutPreview.total}`
+      : `Simulate ${label} payment`;
+  } else {
+    note.textContent = "Demo payments do not process money or collect payment details.";
+    submit.textContent = "Confirm demo payment";
+  }
+}
+
+async function reviewCheckout() {
+  const paymentMethod = $("#payment-method").value;
+  if (!paymentMethod) {
+    $("#checkout-error").textContent = "Choose a payment option to continue.";
+    return;
+  }
+  $("#checkout-preview").disabled = true;
+  $("#checkout-error").textContent = "";
+  try {
+    const preview = await request("/api/orders/preview", {
+      method: "POST",
+      body: JSON.stringify({
+        approveOver2000: $("#approve-over-2000").checked
+      })
+    });
+    if (preview.requiresUserApproval) {
+      checkoutPreview = null;
+      $("#checkout-confirmation").classList.add("hidden");
+      $("#checkout-approval-wrap").classList.remove("hidden");
+      $("#checkout-error").textContent = "This total is over ₹2,000. Approve the amount, then review the order again.";
+      return;
+    }
+    checkoutPreview = preview;
+    renderCheckoutSummary(preview.cart);
+    $("#checkout-approval-wrap").classList.add("hidden");
+    $("#checkout-confirmation").classList.remove("hidden");
+    $("#checkout-preview").textContent = "Review again";
+    $("#checkout-preview-summary").textContent =
+      `${preview.cart.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")} · Total ₹${preview.total}`;
+    updateCheckoutPaymentCopy();
+  } catch (error) {
+    $("#checkout-error").textContent = error.message;
+  } finally {
+    $("#checkout-preview").disabled = false;
+  }
+}
+
+async function submitCheckout() {
+  if (!checkoutPreview?.confirmationId) {
+    $("#checkout-error").textContent = "Review your order before continuing.";
+    return;
+  }
+  const paymentMethod = $("#payment-method").value;
+  const submit = $("#checkout-submit");
+  submit.disabled = true;
+  $("#checkout-error").textContent = "";
+  try {
+    const order = await request("/api/orders", {
+      method: "POST",
+      body: JSON.stringify({
+        confirmationId: checkoutPreview.confirmationId,
+        paymentMethod
+      })
+    });
+    $("#checkout-modal").classList.add("hidden");
+    $("#preview").classList.add("hidden");
+    checkoutPreview = null;
+    await loadCart();
+    await loadOrders();
+    showToast(order.payment.status === "SIMULATED"
+      ? "Demo payment simulated. No money was charged."
+      : "Order placed. Pay on delivery.");
+  } catch (error) {
+    $("#checkout-error").textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function closeCheckout() {
+  checkoutPreview = null;
+  $("#checkout-modal").classList.add("hidden");
+}
+
+$("#checkout-button").addEventListener("click", openCheckout);
+$("#close-checkout").addEventListener("click", closeCheckout);
+$("#checkout-preview").addEventListener("click", reviewCheckout);
+$("#checkout-submit").addEventListener("click", submitCheckout);
+$("#payment-method").addEventListener("change", updateCheckoutPaymentCopy);
+$("#approve-over-2000").addEventListener("change", () => {
+  checkoutPreview = null;
+  $("#checkout-confirmation").classList.add("hidden");
+  $("#checkout-error").textContent = "";
+});
+$("#checkout-modal").addEventListener("click", (event) => {
+  if (event.target === event.currentTarget) closeCheckout();
+});
 
 $("#clear-cart").addEventListener("click", async () => {
   try {

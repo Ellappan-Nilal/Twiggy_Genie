@@ -3,6 +3,7 @@ import { loadCatalogue } from "./catalogue.js";
 import { createPersistence } from "./persistence.js";
 
 const diets = new Set(["veg", "nonveg", "jain", "eggetarian"]);
+const paymentMethods = new Set(["demo_upi", "demo_card", "cash_on_delivery"]);
 const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const confirmationTtlMs = 5 * 60 * 1000;
 
@@ -345,7 +346,10 @@ export class Commerce {
     };
   }
 
-  async placeOrder(userId, confirmationId) {
+  async placeOrder(userId, confirmationId, paymentMethod = "cash_on_delivery") {
+    if (!paymentMethods.has(paymentMethod)) {
+      throw new Error("paymentMethod must be demo_upi, demo_card, or cash_on_delivery");
+    }
     const user = this.requireUser(userId);
     const digest = hash(String(confirmationId || ""));
     const confirmation = this.state.confirmations.find((item) =>
@@ -374,6 +378,10 @@ export class Commerce {
       restaurantName: restaurant.name,
       items: cart.items.map((item) => ({ ...item })),
       total: cart.subtotal,
+      payment: {
+        method: paymentMethod,
+        status: paymentMethod === "cash_on_delivery" ? "DUE_ON_DELIVERY" : "SIMULATED"
+      },
       status: "PLACED",
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),

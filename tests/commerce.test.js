@@ -58,6 +58,31 @@ test("order placement requires an unexpired, single-use preview confirmation", a
   await assert.rejects(commerce.placeOrder(user.id, preview.confirmationId), /valid, unexpired confirmation/);
 });
 
+test("demo payment is labeled simulated and cash on delivery remains due", async () => {
+  const demo = await createUser();
+  const delivery = await createUser();
+  const restaurant = commerce.restaurants.find((item) =>
+    item.isOpen && item.dishes.some((dish) => dish.veg));
+  const dish = restaurant.dishes.find((item) => item.veg);
+
+  await commerce.addToCart(demo.user.id, dish.id);
+  const demoPreview = await commerce.previewOrder(demo.user.id);
+  await assert.rejects(
+    commerce.placeOrder(demo.user.id, demoPreview.confirmationId, "real_card"),
+    /paymentMethod must be demo_upi, demo_card, or cash_on_delivery/
+  );
+  const demoOrder = await commerce.placeOrder(demo.user.id, demoPreview.confirmationId, "demo_upi");
+  assert.deepEqual(demoOrder.payment, { method: "demo_upi", status: "SIMULATED" });
+
+  await commerce.addToCart(delivery.user.id, dish.id);
+  const deliveryPreview = await commerce.previewOrder(delivery.user.id);
+  const deliveryOrder = await commerce.placeOrder(delivery.user.id, deliveryPreview.confirmationId);
+  assert.deepEqual(deliveryOrder.payment, {
+    method: "cash_on_delivery",
+    status: "DUE_ON_DELIVERY"
+  });
+});
+
 test("expired confirmations and cross-user order access are rejected", async () => {
   const first = await createUser();
   const second = await createUser();

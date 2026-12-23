@@ -19,7 +19,10 @@ export const toolSchemas = {
   clear_cart: z.object({}),
   view_cart: z.object({}),
   preview_order: z.object({ approveOver2000: z.boolean().default(false) }),
-  place_order: z.object({ confirmationId: z.string().min(1) }),
+  place_order: z.object({
+    confirmationId: z.string().min(1),
+    paymentMethod: z.enum(["demo_upi", "demo_card", "cash_on_delivery"]).optional()
+  }),
   track_order: z.object({ orderId: z.string().min(1) }),
   cancel_order: z.object({ orderId: z.string().min(1) })
 };
@@ -32,7 +35,7 @@ const descriptions = {
   clear_cart: "Clear all items from the user's cart.",
   view_cart: "Show the user's current cart and subtotal.",
   preview_order: "Create a short-lived order confirmation after showing the complete cart. Over ₹2,000 requires explicit user approval.",
-  place_order: "Place an order using the valid confirmation id returned by preview_order. Never invoke until the user explicitly says yes.",
+  place_order: "Place an order using the valid confirmation id returned by preview_order. Payment choices are demo UPI, demo card (both simulated with no charge), or cash on delivery. Never invoke until the user explicitly says yes.",
   track_order: "Get the status of one of the user's orders.",
   cancel_order: "Cancel an eligible order belonging to the user."
 };
@@ -61,7 +64,15 @@ const aiInputSchemas = {
   clear_cart: { type: "object", properties: {}, additionalProperties: false },
   view_cart: { type: "object", properties: {}, additionalProperties: false },
   preview_order: { type: "object", properties: { approveOver2000: { type: "boolean" } }, additionalProperties: false },
-  place_order: { type: "object", properties: { confirmationId: { type: "string", minLength: 1 } }, required: ["confirmationId"], additionalProperties: false },
+  place_order: {
+    type: "object",
+    properties: {
+      confirmationId: { type: "string", minLength: 1 },
+      paymentMethod: { type: "string", enum: ["demo_upi", "demo_card", "cash_on_delivery"] }
+    },
+    required: ["confirmationId"],
+    additionalProperties: false
+  },
   track_order: { type: "object", properties: { orderId: { type: "string", minLength: 1 } }, required: ["orderId"], additionalProperties: false },
   cancel_order: { type: "object", properties: { orderId: { type: "string", minLength: 1 } }, required: ["orderId"], additionalProperties: false }
 };
@@ -87,7 +98,7 @@ export async function executeTool(commerce, userId, name, input = {}) {
     case "clear_cart": return commerce.clearCart(userId);
     case "view_cart": return commerce.getCart(userId);
     case "preview_order": return commerce.previewOrder(userId, args.approveOver2000);
-    case "place_order": return commerce.placeOrder(userId, args.confirmationId);
+    case "place_order": return commerce.placeOrder(userId, args.confirmationId, args.paymentMethod);
     case "track_order": return commerce.trackOrder(userId, args.orderId);
     case "cancel_order": return commerce.cancelOrder(userId, args.orderId);
     default: throw new Error(`Tool is not implemented: ${name}`);

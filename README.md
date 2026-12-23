@@ -61,6 +61,8 @@ The server exposes `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`,
 
 `preview_order` returns a random, user-bound confirmation ID that expires after five minutes. It is stored as a hash, tied to the cart contents, invalidated on cart edits, and consumed once by `place_order`. The commerce layer rejects missing, expired, changed-cart, or cross-user confirmations. A preview over ₹2,000 returns an approval-needed result without issuing an ID until `approveOver2000` is true. Genie adds an additional code-level gate: it only places an order on a later, explicit affirmative turn after a successful preview.
 
+The web cart includes a checkout review with demo UPI, demo card, and cash-on-delivery choices. Demo online payments are only marked `SIMULATED`; no payment provider is contacted, no payment details are collected, and no money is charged. Real payment processing requires a provider integration and credentials.
+
 ## Dataset
 
 The supplied restaurant/dish data was not present in this workspace. The app therefore starts with deterministic generated fallback data (120 restaurants, 3,000 dishes) so the product and contract run immediately; it is demo data, not the supplied production catalogue. To load the real data, set `DATASET_PATH` to a JSON file (`restaurants` array, each restaurant containing `dishes`/`menu`) or CSV file. A directory can contain `restaurants.json` / `dataset.json`, or `restaurants.csv` plus `dishes.csv` (also accepts `menus.csv`). Flat dish CSV rows should include restaurant ID/name, dish name, price, veg, Jain-friendly, spice, allergens, prep time, and rating columns; snake_case and camelCase names are supported.
