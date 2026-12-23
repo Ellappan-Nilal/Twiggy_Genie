@@ -11,4 +11,37 @@ label{display:grid;gap:7px;margin:12px 0;font-size:12px;font-weight:600;color:#5
 
 .database-chip{border:1px solid var(--line);border-radius:50px;padding:7px 10px;color:#77776f;background:#fff;font-size:10px;font-weight:700;white-space:nowrap}.database-chip-postgres{color:var(--green);background:#eef4ee;border-color:#dce9dc}.orders-panel{min-width:0}.order-list{max-height:300px;overflow-y:auto}.order-card{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;border-top:1px solid #f1eee8;padding:13px 1px}.order-card h3{margin:0;font:700 12px Manrope,sans-serif}.order-card p{margin:4px 0 7px;color:#888;font-size:10px}.order-card>strong{font-size:12px;white-space:nowrap}.order-status{display:inline-block;border-radius:20px;padding:4px 8px;background:#f2f1eb;color:#68685f;font-size:9px;font-weight:700;letter-spacing:.3px}.status-placed,.status-accepted{background:#edf4ee;color:var(--green)}.status-preparing{background:#fff3dd;color:#9a6a13}.status-out_for_delivery{background:#edf3fb;color:#466d9c}.status-delivered{background:#e8f4ec;color:#36744d}.status-cancelled{background:#fbebeb;color:#a34848}.empty-orders{padding:19px 2px;color:#939187;font-size:11px;line-height:1.5}.button,.icon-button,.tab,.text-button{transition:background-color .16s ease,color .16s ease,border-color .16s ease,transform .16s ease}.button:active,.icon-button:active{transform:translateY(1px)}:focus-visible{outline:3px solid #236c4b50;outline-offset:2px}
 @media(max-width:900px){.orders-panel{grid-column:1/-1}.order-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}}
-@media(max-width:600px){.database-chip{font-size:9px;padding:6px 8px}.topbar-right{gap:8px}.order-list{grid-template-columns:1fr}}
+@media(max-width:600px){.database-chip{font-size:9px;padding:6px 8px}.topbar-right{gap:8px}.topbar .brand{gap:7px;font-size:16px}.topbar .brand-mark{width:31px;height:31px}.topbar #profile-button{display:none}.order-list{grid-template-columns:1fr}}
+@media(max-width:420px){.topbar{padding:0 12px}.database-chip{display:none}.topbar-right{gap:6px}.topbar-right #logout{font-size:11px}}
+
+.menu-wrap{position:relative}.menu-button{font-size:17px}.app-menu{position:absolute;top:calc(100% + 10px);right:0;z-index:15;width:230px;padding:9px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #25251f20}.menu-heading{margin:5px 9px 7px;color:var(--muted);font-size:9px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase}.menu-item{display:flex;align-items:center;justify-content:space-between;width:100%;border:0;border-radius:9px;padding:10px 9px;background:transparent;color:#393d36;text-align:left;font-size:12px;font-weight:600}.menu-item:hover{background:#f1f5f0;color:var(--green)}.menu-divider{height:1px;margin:6px 3px;background:var(--line)}.theme-menu-item #theme-label{color:var(--muted);font-size:10px;font-weight:500}.brand{flex-shrink:0;white-space:nowrap}.topbar-right{flex-shrink:0}.profile-chip,.topbar-right #logout{white-space:nowrap}.chat-column,.panel{scroll-margin-top:88px}
+@media(max-width:700px){.topbar-right{gap:9px}.topbar .profile-chip,.topbar #profile-button{display:none}}
+
+:root[data-theme="dark"]{color-scheme:dark;color:#e6ece7;background:#171c19;--cream:#171c19;--card:#202722;--muted:#aab5ac;--line:#39443c}
+:root[data-theme="dark"] body{background:var(--cream);color:#e6ece7}
+:root[data-theme="dark"] .auth-shell,:root[data-theme="dark"] .topbar,:root[data-theme="dark"] .panel,:root[data-theme="dark"] .modal-card,:root[data-theme="dark"] .app-menu,:root[data-theme="dark"] .bubble,:root[data-theme="dark"] .composer,:root[data-theme="dark"] .trace,:root[data-theme="dark"] .suggestions button,:root[data-theme="dark"] .icon-button{background:#202722;border-color:#39443c;color:#e6ece7}
+:root[data-theme="dark"] .auth-card h1,:root[data-theme="dark"] .chat-heading h1,:root[data-theme="dark"] .panel-title h2,:root[data-theme="dark"] .restaurant-card h3,:root[data-theme="dark"] .order-card h3,:root[data-theme="dark"] .cart-line strong,:root[data-theme="dark"] .cart-total strong{color:#e6ece7}
+:root[data-theme="dark"] .brand{color:#e6ece7}:root[data-theme="dark"] .brand-light,:root[data-theme="dark"] .eyebrow,:root[data-theme="dark"] .online,:root[data-theme="dark"] .auth-foot,:root[data-theme="dark"] .restaurant-card p,:root[data-theme="dark"] .order-card p,:root[data-theme="dark"] .cart-line small,:root[data-theme="dark"] .empty-state,:root[data-theme="dark"] .empty-state p,:root[data-theme="dark"] .empty-state small,:root[data-theme="dark"] .loading,:root[data-theme="dark"] .empty-orders{color:#aab5ac}
+:root[data-theme="dark"] label{color:#ccd5ce}
+:root[data-theme="dark"] input,:root[data-theme="dark"] select,:root[data-theme="dark"] textarea{background:#171d19;border-color:#3b473f;color:#e6ece7}
+:root[data-theme="dark"] .tab{color:#aab5ac}:root[data-theme="dark"] .tab.active{color:#8ac09a}
+:root[data-theme="dark"] .auth-art{background:radial-gradient(circle at 54% 44%,#3b4b3c 0,#334536 24%,#384b3d 25%,#293a30 50%,#202e27 100%)}
+:root[data-theme="dark"] .art-copy{color:#edf4ed}:root[data-theme="dark"] .art-copy small{color:#c3d0c4}
+:root[data-theme="dark"] .profile-chip,:root[data-theme="dark"] .count-pill,:root[data-theme="dark"] .search-button{background:#293b30;color:#a6d3b1}
+:root[data-theme="dark"] .database-chip{background:#202722;border-color:#39443c;color:#aab5ac}
+:root[data-theme="dark"] .database-chip-postgres{background:#293b30;border-color:#405e49;color:#a6d3b1}
+:root[data-theme="dark"] .menu-item{color:#e0e8e1}:root[data-theme="dark"] .menu-item:hover{background:#2a372e;color:#b5dfbf}
+:root[data-theme="dark"] .preview-box{background:#24352a;border-color:#3c5743;color:#d9e8dc}
+:root[data-theme="dark"] .cart-line,:root[data-theme="dark"] .restaurant-card,:root[data-theme="dark"] .order-card{border-color:#354038}
+:root[data-theme="dark"] .cart-total{border-color:#39443c}
+:root[data-theme="dark"] .trace summary,:root[data-theme="dark"] .text-button{color:#9bcba7}
+:root[data-theme="dark"] .user .bubble{background:#293b30;border-color:#293b30}
+:root[data-theme="dark"] .avatar{background:#293b30;color:#a6d3b1}
+:root[data-theme="dark"] .order-status{background:#313a34;color:#d1dad3}
+:root[data-theme="dark"] .status-placed,:root[data-theme="dark"] .status-accepted{background:#293b30;color:#a6d3b1}
+:root[data-theme="dark"] .status-preparing{background:#453a25;color:#e6c982}
+:root[data-theme="dark"] .status-out_for_delivery{background:#29394a;color:#a7c7ed}
+:root[data-theme="dark"] .status-delivered{background:#293b30;color:#a6d3b1}
+:root[data-theme="dark"] .status-cancelled{background:#452d2d;color:#e3aaaa}
+:root[data-theme="dark"] .restaurant-card .badge{color:#b6c0b8}
+:root[data-theme="dark"] .menu-divider{background:#39443c}

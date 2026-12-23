@@ -10,6 +10,62 @@ let conversationId = crypto.randomUUID();
 let activeOrderId = "";
 let toastTimer;
 
+function applyTheme(theme) {
+  const isDark = theme === "dark";
+  document.documentElement.dataset.theme = isDark ? "dark" : "light";
+  const toggle = $("#theme-toggle");
+  toggle.setAttribute("aria-pressed", String(isDark));
+  toggle.setAttribute("aria-label", `Switch to ${isDark ? "light" : "dark"} theme`);
+  $("#theme-label").textContent = `Switch to ${isDark ? "light" : "dark"}`;
+  document.querySelector('meta[name="theme-color"]').content = isDark ? "#171c19" : "#fff9f0";
+}
+
+applyTheme(localStorage.getItem("twiggy-theme") === "dark" ? "dark" : "light");
+
+function setMenuOpen(isOpen) {
+  $("#app-menu").classList.toggle("hidden", !isOpen);
+  $("#menu-button").setAttribute("aria-expanded", String(isOpen));
+  $("#menu-button").setAttribute("aria-label", `${isOpen ? "Close" : "Open"} navigation menu`);
+}
+
+$("#menu-button").addEventListener("click", () => {
+  const isOpen = $("#menu-button").getAttribute("aria-expanded") === "true";
+  setMenuOpen(!isOpen);
+});
+
+$("#app-menu").addEventListener("click", (event) => {
+  const targetButton = event.target.closest("[data-menu-target]");
+  if (targetButton) {
+    setMenuOpen(false);
+    document.getElementById(targetButton.dataset.menuTarget)
+      .scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (event.target.closest('[data-menu-action="profile"]')) {
+    setMenuOpen(false);
+    openProfile();
+  }
+});
+
+document.addEventListener("click", (event) => {
+  if (!$("#app-menu").contains(event.target) && !$("#menu-button").contains(event.target)) {
+    setMenuOpen(false);
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("#menu-button").getAttribute("aria-expanded") === "true") {
+    setMenuOpen(false);
+    $("#menu-button").focus();
+  }
+});
+
+$("#theme-toggle").addEventListener("click", () => {
+  const nextTheme = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  localStorage.setItem("twiggy-theme", nextTheme);
+  applyTheme(nextTheme);
+});
+
 async function request(url, options = {}) {
   const response = await fetch(url, {
     ...options,
@@ -447,14 +503,16 @@ $("#message").addEventListener("keydown", (event) => {
   }
 });
 
-$("#profile-button").addEventListener("click", () => {
+function openProfile() {
   const form = $("#profile-form");
   for (const [key, value] of Object.entries(user.profile)) {
     if (key === "allergens") form.elements.allergens.value = value.join(", ");
     else if (form.elements[key]) form.elements[key].value = value;
   }
   $("#profile-modal").classList.remove("hidden");
-});
+}
+
+$("#profile-button").addEventListener("click", openProfile);
 $("#close-profile").addEventListener("click", () => $("#profile-modal").classList.add("hidden"));
 $("#profile-form").addEventListener("submit", async (event) => {
   event.preventDefault();
