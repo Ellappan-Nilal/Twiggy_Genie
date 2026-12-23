@@ -52,6 +52,7 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     env: {
       ...process.env,
       PORT: String(port),
+      DATABASE_URL: "",
       STATE_PATH: statePath,
       LLM_API_KEY: "integration-test-key",
       LLM_BASE_URL: `http://127.0.0.1:${modelPort}/v1`
@@ -68,6 +69,7 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
         const response = await fetch(`${baseUrl}/api/health`);
         if (response.ok) {
           const health = await response.json();
+          assert.equal(health.database, "json");
           assert.equal(health.restaurants, 120);
           assert.equal(health.dishes, 3000);
           ready = true;
@@ -169,6 +171,11 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     const orderTool = await callTool("place_order", { confirmationId: preview.confirmationId }, 9);
     const order = JSON.parse(orderTool.structuredContent.result);
     assert.equal(order.status, "PLACED");
+    const ordersResponse = await fetch(`${baseUrl}/api/orders`, {
+      headers: { authorization: `Bearer ${token}` }
+    });
+    assert.equal(ordersResponse.status, 200);
+    assert.equal((await ordersResponse.json())[0].id, order.id);
     const replay = await callTool("place_order", { confirmationId: preview.confirmationId }, 10);
     assert.equal(replay.isError, true);
   } finally {

@@ -43,7 +43,7 @@
     <div id="app" class="app-shell hidden">
       <header class="topbar">
         <a class="brand" href="#"><span class="brand-mark">t</span><span>twiggy<span class="brand-light"> genie</span></span></a>
-        <div class="topbar-right"><span id="profile-chip" class="profile-chip"></span><button class="icon-button" id="profile-button" title="Profile">⚙</button><button class="text-button" id="logout">Log out</button></div>
+        <div class="topbar-right"><span id="database-chip" class="database-chip">Connecting…</span><span id="profile-chip" class="profile-chip"></span><button class="icon-button" id="profile-button" title="Profile &amp; preferences" aria-label="Profile and preferences">⚙</button><button class="text-button" id="logout">Log out</button></div>
       </header>
       <main class="workspace">
         <section class="chat-column">
@@ -71,6 +71,10 @@
             <div class="panel-title"><div><span class="eyebrow">GOOD THINGS NEARBY</span><h2>Explore</h2></div><button class="icon-button" id="refresh-restaurants" title="Refresh">↻</button></div>
             <div class="search-row"><input id="restaurant-search" placeholder="Restaurant or cuisine"><button class="search-button" id="search-restaurants">⌕</button></div>
             <div id="restaurants" class="restaurant-list"><div class="loading">Finding good things…</div></div>
+          </section>
+          <section class="panel orders-panel">
+            <div class="panel-title"><div><span class="eyebrow">YOUR RECENT ACTIVITY</span><h2>Orders</h2></div><button class="icon-button" id="refresh-orders" title="Refresh orders" aria-label="Refresh orders">↻</button></div>
+            <div id="orders" class="order-list"><div class="loading">Loading orders…</div></div>
           </section>
         </aside>
       </main>

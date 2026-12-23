@@ -11,7 +11,16 @@ npm install
 npm start
 ```
 
-Open `http://localhost:3000`. Sign up with an email, a password of at least 10 characters, a city, diet, allergens, and budget. Genie chat requires an OpenAI-compatible chat-completions API:
+Open `http://localhost:3000`. The app uses the existing local JSON store unless `DATABASE_URL` is set. To persist accounts, profiles, carts, confirmations, and orders in PostgreSQL, create a database and start the app with its connection string:
+
+```powershell
+$env:DATABASE_URL = "postgresql://USER:PASSWORD@HOST:5432/DATABASE"
+npm start
+```
+
+On startup, Twiggy Genie creates the `twiggy_app_state` table if needed; the web header reports the active storage backend. Keep the connection string in your environment or secret manager, not in source control. The PostgreSQL adapter stores the current single-instance app state as JSONB; it is intended for this demo, not concurrent multi-instance deployment. Without `DATABASE_URL`, the existing `STATE_PATH`/`data/runtime.json` local file persistence remains available.
+
+Sign up with an email, a password of at least 10 characters, a city, diet, allergens, and budget. Genie chat requires an OpenAI-compatible chat-completions API:
 
 ```sh
 LLM_API_KEY=your-key npm start
@@ -77,4 +86,4 @@ npm run eval
 
 ## Limitations
 
-The included persistence is a local JSON file intended for a single-instance demo; use a transactional database and shared session storage for deployment. The order simulator advances through the lifecycle on a 12-second-per-stage clock. Dataset fallback is synthetic. LLM latency/cost and natural-language quality are not represented by the deterministic tool-only eval.
+The JSON and PostgreSQL state adapters are intended for a single-instance demo; production multi-instance deployment should use normalized tables, transactional updates, and shared chat/session storage. The order simulator advances through the lifecycle on a 12-second-per-stage clock. Dataset fallback is synthetic. LLM latency/cost and natural-language quality are not represented by the deterministic tool-only eval.

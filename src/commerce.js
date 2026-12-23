@@ -1,7 +1,6 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
 import { loadCatalogue } from "./catalogue.js";
+import { createPersistence } from "./persistence.js";
 
 const diets = new Set(["veg", "nonveg", "jain", "eggetarian"]);
 const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
@@ -28,26 +27,46 @@ function cartTotal(cart) {
 export class Commerce {
   constructor() {
     this.restaurants = loadCatalogue();
-    this.statePath = path.resolve(process.env.STATE_PATH || "data/runtime.json");
-    const persisted = fs.existsSync(this.statePath)
-      ? JSON.parse(fs.readFileSync(this.statePath, "utf8"))
-      : {};
+    this.persistence = createPersistence();
+    this.saveQueue = Promise.resolve();
     this.state = {
-      users: persisted.users || [],
-      carts: persisted.carts || {},
-      orders: persisted.orders || [],
-      confirmations: persisted.confirmations || []
+      users: [],
+      carts: {},
+      orders: [],
+      confirmations: []
     };
   }
 
-  save() {
-    fs.mkdirSync(path.dirname(this.statePath), { recursive: true });
-    const temporary = `${this.statePath}.tmp`;
-    fs.writeFileSync(temporary, JSON.stringify(this.state));
-    fs.renameSync(temporary, this.statePath);
+  static async create() {
+    const commerce = new Commerce();
+    const persisted = await commerce.persistence.load();
+    if (persisted) {
+      commerce.state = {
+        users: persisted.users || [],
+        carts: persisted.carts || {},
+        orders: persisted.orders || [],
+        confirmations: persisted.confirmations || []
+      };
+    }
+    return commerce;
   }
 
-  createUser(profile, credentials = {}) {
+  save() {
+    const snapshot = JSON.parse(JSON.stringify(this.state));
+    const operation = this.saveQueue.then(
+      () => this.persistence.save(snapshot),
+      () => this.persistence.save(snapshot)
+    );
+    this.saveQueue = operation.catch(() => {});
+    return operation;
+  }
+
+  async close() {
+    await this.saveQueue;
+    await this.persistence.close();
+  }
+
+  async createUser(profile, credentials = {}) {
     const normalized = this.validateProfile(profile);
     if (credentials.email) {
       const email = String(credentials.email).trim().toLowerCase();
@@ -69,12 +88,12 @@ export class Commerce {
     return this.finishUserCreation(user);
   }
 
-  finishUserCreation(user) {
+  async finishUserCreation(user) {
     const token = crypto.randomBytes(32).toString("base64url");
     user.tokenHash = hash(token);
     this.state.users.push(user);
     this.state.carts[user.id] = { userId: user.id, items: [], updatedAt: new Date().toISOString() };
-    this.save();
+    await this.save();
     return { token, user: this.publicUser(user) };
   }
 
@@ -107,7 +126,7 @@ export class Commerce {
     return user ? this.publicUser(user) : null;
   }
 
-  login(email, password) {
+  async login(email, password) {
     const normalizedEmail = String(email || "").trim().toLowerCase();
     const user = this.state.users.find((candidate) => candidate.email === normalizedEmail);
     if (!user || !user.salt || !safeEqual(user.passwordHash, passwordHash(String(password || ""), user.salt))) {
@@ -116,23 +135,23 @@ export class Commerce {
     return this.finishTokenRotation(user);
   }
 
-  logout(userId) {
+  async logout(userId) {
     const user = this.requireUser(userId);
     user.tokenHash = hash(crypto.randomBytes(32).toString("base64url"));
-    this.save();
+    await this.save();
   }
 
-  finishTokenRotation(user) {
+  async finishTokenRotation(user) {
     const token = crypto.randomBytes(32).toString("base64url");
     user.tokenHash = hash(token);
-    this.save();
+    await this.save();
     return { token, user: this.publicUser(user) };
   }
 
-  updateProfile(userId, profile) {
+  async updateProfile(userId, profile) {
     const user = this.requireUser(userId);
     user.profile = this.validateProfile({ ...user.profile, ...profile });
-    this.save();
+    await this.save();
     return this.publicUser(user);
   }
 
@@ -236,7 +255,7 @@ export class Commerce {
     };
   }
 
-  addToCart(userId, dishId, quantity = 1) {
+  async addToCart(userId, dishId, quantity = 1) {
     const user = this.requireUser(userId);
     const { restaurant, dish } = this.findDish(dishId);
     if (!restaurant.isOpen) throw new Error("This restaurant is closed and cannot accept orders");
@@ -256,11 +275,11 @@ export class Commerce {
     });
     cart.updatedAt = new Date().toISOString();
     this.invalidateConfirmations(userId);
-    this.save();
+    await this.save();
     return this.getCart(userId);
   }
 
-  removeFromCart(userId, dishId, quantity) {
+  async removeFromCart(userId, dishId, quantity) {
     this.requireUser(userId);
     const cart = this.state.carts[userId];
     const line = cart.items.find((item) => item.dishId === String(dishId));
@@ -274,16 +293,16 @@ export class Commerce {
     }
     cart.updatedAt = new Date().toISOString();
     this.invalidateConfirmations(userId);
-    this.save();
+    await this.save();
     return this.getCart(userId);
   }
 
-  clearCart(userId) {
+  async clearCart(userId) {
     this.requireUser(userId);
     this.state.carts[userId].items = [];
     this.state.carts[userId].updatedAt = new Date().toISOString();
     this.invalidateConfirmations(userId);
-    this.save();
+    await this.save();
     return this.getCart(userId);
   }
 
@@ -291,7 +310,7 @@ export class Commerce {
     this.state.confirmations = this.state.confirmations.filter((item) => item.userId !== userId);
   }
 
-  previewOrder(userId, approveOver2000 = false) {
+  async previewOrder(userId, approveOver2000 = false) {
     const user = this.requireUser(userId);
     const cart = this.getCart(userId);
     if (cart.items.length === 0) throw new Error("Your cart is empty");
@@ -316,7 +335,7 @@ export class Commerce {
     };
     this.invalidateConfirmations(userId);
     this.state.confirmations.push(confirmation);
-    this.save();
+    await this.save();
     return {
       confirmationId,
       expiresAt: new Date(confirmation.expiresAt).toISOString(),
@@ -326,7 +345,7 @@ export class Commerce {
     };
   }
 
-  placeOrder(userId, confirmationId) {
+  async placeOrder(userId, confirmationId) {
     const user = this.requireUser(userId);
     const digest = hash(String(confirmationId || ""));
     const confirmation = this.state.confirmations.find((item) =>
@@ -365,16 +384,16 @@ export class Commerce {
     this.state.confirmations = this.state.confirmations.filter((item) => item !== confirmation);
     this.state.carts[userId].items = [];
     this.state.carts[userId].updatedAt = now.toISOString();
-    this.save();
+    await this.save();
     return order;
   }
 
-  trackOrder(userId, orderId) {
+  async trackOrder(userId, orderId) {
     const order = this.state.orders.find((candidate) => candidate.userId === userId && candidate.id === String(orderId));
     if (!order) throw new Error("Order not found");
     const previousStatus = order.status;
     this.advanceOrder(order);
-    if (previousStatus !== order.status) this.save();
+    if (previousStatus !== order.status) await this.save();
     return order;
   }
 
@@ -390,29 +409,37 @@ export class Commerce {
     }
   }
 
-  simulateOrders() {
+  async simulateOrders() {
     let changed = false;
     for (const order of this.state.orders) {
       const before = order.status;
       this.advanceOrder(order);
       if (before !== order.status) changed = true;
     }
-    if (changed) this.save();
+    if (changed) await this.save();
   }
 
-  cancelOrder(userId, orderId) {
+  getOrders(userId) {
+    this.requireUser(userId);
+    return this.state.orders
+      .filter((order) => order.userId === userId)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .map((order) => ({ ...order, items: order.items.map((item) => ({ ...item })) }));
+  }
+
+  async cancelOrder(userId, orderId) {
     const order = this.state.orders.find((candidate) => candidate.userId === userId && candidate.id === String(orderId));
     if (!order) throw new Error("Order not found");
     const previousStatus = order.status;
     this.advanceOrder(order);
-    if (previousStatus !== order.status) this.save();
+    if (previousStatus !== order.status) await this.save();
     if (!["PLACED", "ACCEPTED"].includes(order.status)) {
       throw new Error("Order can no longer be cancelled after preparation begins");
     }
     order.status = "CANCELLED";
     order.updatedAt = new Date().toISOString();
     order.statusHistory.push({ status: "CANCELLED", at: order.updatedAt });
-    this.save();
+    await this.save();
     return order;
   }
 }

@@ -4,8 +4,10 @@ import path from "node:path";
 import { Commerce } from "../src/commerce.js";
 import { executeTool } from "../src/tools.js";
 
-const commerce = new Commerce();
-commerce.statePath = path.join(os.tmpdir(), `twiggy-eval-${process.pid}.json`);
+const statePath = path.join(os.tmpdir(), `twiggy-eval-${process.pid}.json`);
+process.env.DATABASE_URL = "";
+process.env.STATE_PATH = statePath;
+const activeCommerce = await Commerce.create();
 const diets = ["veg", "jain", "eggetarian", "nonveg"];
 const allergens = [[], ["dairy"], ["gluten"], [], ["peanuts"]];
 const cities = ["Bengaluru", "Mumbai", "Delhi", "Hyderabad", "Chennai", "Pune"];
@@ -21,22 +23,22 @@ for (let index = 0; index < 25; index += 1) {
     const allergyList = allergens[index % allergens.length];
     const city = cities[index % cities.length];
     const profile = { diet, allergens: allergyList, city, budget: 500 };
-    const { user } = commerce.createUser(profile);
+    const { user } = await activeCommerce.createUser(profile);
     const query = { city, openOnly: true, maxPrice: 300, ...(index % 2 ? { minSpice: 4 } : {}) };
-    const restaurants = await executeTool(commerce, user.id, "search_restaurants", query);
+    const restaurants = await executeTool(activeCommerce, user.id, "search_restaurants", query);
     calls += 1;
     for (const candidate of restaurants) {
-      const menu = await executeTool(commerce, user.id, "get_menu", { restaurantId: candidate.id });
+      const menu = await executeTool(activeCommerce, user.id, "get_menu", { restaurantId: candidate.id });
       calls += 1;
       const dish = menu.items.find((item) => item.price <= 300 && (index % 2 === 0 || item.spiceLevel >= 4));
       if (!dish) continue;
-      const cart = await executeTool(commerce, user.id, "add_to_cart", { dishId: dish.id, quantity: 1 });
+      const cart = await executeTool(activeCommerce, user.id, "add_to_cart", { dishId: dish.id, quantity: 1 });
       calls += 1;
-      await executeTool(commerce, user.id, "view_cart", {});
+      await executeTool(activeCommerce, user.id, "view_cart", {});
       calls += 1;
-      const preview = await executeTool(commerce, user.id, "preview_order", {});
+      const preview = await executeTool(activeCommerce, user.id, "preview_order", {});
       calls += 1;
-      const order = await executeTool(commerce, user.id, "place_order", { confirmationId: preview.confirmationId });
+      const order = await executeTool(activeCommerce, user.id, "place_order", { confirmationId: preview.confirmationId });
       calls += 1;
       violation = order.items.some((item) =>
         (diet === "veg" && !item.veg) ||
@@ -75,5 +77,6 @@ const report = {
   cases: results
 };
 console.log(JSON.stringify(report, null, 2));
-if (fs.existsSync(commerce.statePath)) fs.unlinkSync(commerce.statePath);
+await activeCommerce.close();
+if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
 if (successful !== results.length || violations !== 0) process.exitCode = 1;

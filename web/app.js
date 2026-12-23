@@ -48,7 +48,9 @@ function showApp(profile) {
   authRoot.classList.add("hidden");
   appRoot.classList.remove("hidden");
   $("#profile-chip").textContent = `${profile.profile.diet} · ${profile.profile.city}`;
+  loadHealth();
   loadCart();
+  loadOrders();
   loadRestaurants();
 }
 
@@ -121,6 +123,62 @@ async function loadCart() {
     renderCart(cart);
   } catch (error) {
     showToast(error.message);
+  }
+}
+
+async function loadHealth() {
+  const chip = $("#database-chip");
+  try {
+    const health = await request("/api/health");
+    chip.textContent = health.database === "postgresql" ? "PostgreSQL connected" : "Local storage";
+    chip.classList.toggle("database-chip-postgres", health.database === "postgresql");
+  } catch {
+    chip.textContent = "Storage status unavailable";
+    chip.classList.remove("database-chip-postgres");
+  }
+}
+
+async function loadOrders() {
+  const list = $("#orders");
+  list.replaceChildren(Object.assign(document.createElement("div"), {
+    className: "loading",
+    textContent: "Loading orders…"
+  }));
+  try {
+    const orders = await request("/api/orders");
+    list.replaceChildren();
+    if (!orders.length) {
+      list.append(Object.assign(document.createElement("div"), {
+        className: "empty-orders",
+        textContent: "Your placed orders will show up here."
+      }));
+      return;
+    }
+    for (const order of orders.slice(0, 5)) {
+      const card = document.createElement("article");
+      card.className = "order-card";
+      const details = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = order.restaurantName;
+      const description = document.createElement("p");
+      description.textContent = `${order.items.length} ${order.items.length === 1 ? "item" : "items"} · ${new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short"
+      }).format(new Date(order.createdAt))}`;
+      const status = document.createElement("span");
+      status.className = `order-status status-${order.status.toLowerCase()}`;
+      status.textContent = order.status.replaceAll("_", " ");
+      details.append(title, description, status);
+      const total = document.createElement("strong");
+      total.textContent = `₹${order.total}`;
+      card.append(details, total);
+      list.append(card);
+    }
+  } catch (error) {
+    list.replaceChildren(Object.assign(document.createElement("div"), {
+      className: "empty-orders",
+      textContent: error.message
+    }));
   }
 }
 
@@ -206,6 +264,7 @@ async function loadRestaurants(query = "") {
 
 $("#search-restaurants").addEventListener("click", () => loadRestaurants($("#restaurant-search").value.trim()));
 $("#refresh-restaurants").addEventListener("click", () => loadRestaurants());
+$("#refresh-orders").addEventListener("click", loadOrders);
 $("#restaurant-search").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -356,6 +415,7 @@ async function submitMessage(text) {
             activeOrderId = payload.result.id;
             $("#preview").classList.add("hidden");
             appendTrace("track_order", { orderId: activeOrderId }, { status: payload.result.status });
+            await loadOrders();
           }
           await loadCart();
         } else if (eventName === "error") {

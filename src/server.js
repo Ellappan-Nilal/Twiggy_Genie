@@ -9,7 +9,7 @@ import { catalogueInfo } from "./catalogue.js";
 import { aiTools, executeTool, toolSchemas } from "./tools.js";
 
 const app = express();
-const commerce = new Commerce();
+const commerce = await Commerce.create();
 const chatSessions = new Map();
 const pendingGeniePreviews = new Map();
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
@@ -69,47 +69,52 @@ const toolDescriptions = {
 
 app.get("/api/health", (_req, res) => res.json({
   status: "ok",
+  database: commerce.persistence.kind,
   restaurants: commerce.restaurants.length,
   dishes: commerce.restaurants.reduce((count, restaurant) => count + restaurant.dishes.length, 0),
   generatedFallbackData: catalogueInfo.fallback
 }));
 
-app.post("/api/eval/token", (req, res) => {
+app.post("/api/eval/token", async (req, res) => {
   try {
-    const { token } = commerce.createUser(req.body);
+    const { token } = await commerce.createUser(req.body);
     res.status(201).json({ token });
   } catch (error) {
     sendError(res, error);
   }
 });
 
-app.post("/api/auth/signup", (req, res) => {
+app.post("/api/auth/signup", async (req, res) => {
   try {
     const { email, password, profile } = req.body || {};
     if (!email || typeof email !== "string" || !password || String(password).length < 10) {
       return res.status(400).json({ error: "A valid email and password of at least 10 characters are required" });
     }
-    res.status(201).json(commerce.createUser(profile, { email, password }));
+    res.status(201).json(await commerce.createUser(profile, { email, password }));
   } catch (error) {
     sendError(res, error);
   }
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   try {
-    res.json(commerce.login(req.body?.email, req.body?.password));
+    res.json(await commerce.login(req.body?.email, req.body?.password));
   } catch (error) {
     sendError(res, error, 401);
   }
 });
-app.post("/api/auth/logout", requireAuth, (req, res) => {
-  commerce.logout(req.user.id);
-  res.status(204).end();
+app.post("/api/auth/logout", requireAuth, async (req, res) => {
+  try {
+    await commerce.logout(req.user.id);
+    res.status(204).end();
+  } catch (error) {
+    sendError(res, error, 500);
+  }
 });
 
 app.get("/api/profile", requireAuth, (req, res) => res.json(req.user));
-app.put("/api/profile", requireAuth, (req, res) => {
-  try { res.json(commerce.updateProfile(req.user.id, req.body || {})); }
+app.put("/api/profile", requireAuth, async (req, res) => {
+  try { res.json(await commerce.updateProfile(req.user.id, req.body || {})); }
   catch (error) { sendError(res, error); }
 });
 
@@ -134,29 +139,33 @@ app.get("/api/restaurants/:id/menu", requireAuth, (req, res) => {
 });
 
 app.get("/api/cart", requireAuth, (req, res) => res.json(commerce.getCart(req.user.id)));
-app.post("/api/cart/items", requireAuth, (req, res) => {
-  try { res.json(commerce.addToCart(req.user.id, req.body?.dishId, req.body?.quantity)); }
+app.post("/api/cart/items", requireAuth, async (req, res) => {
+  try { res.json(await commerce.addToCart(req.user.id, req.body?.dishId, req.body?.quantity)); }
   catch (error) { sendError(res, error); }
 });
-app.delete("/api/cart/items/:dishId", requireAuth, (req, res) => {
-  try { res.json(commerce.removeFromCart(req.user.id, req.params.dishId, req.body?.quantity)); }
+app.delete("/api/cart/items/:dishId", requireAuth, async (req, res) => {
+  try { res.json(await commerce.removeFromCart(req.user.id, req.params.dishId, req.body?.quantity)); }
   catch (error) { sendError(res, error); }
 });
-app.delete("/api/cart", requireAuth, (req, res) => res.json(commerce.clearCart(req.user.id)));
-app.post("/api/orders/preview", requireAuth, (req, res) => {
-  try { res.json(commerce.previewOrder(req.user.id, req.body?.approveOver2000 === true)); }
+app.delete("/api/cart", requireAuth, async (req, res) => {
+  try { res.json(await commerce.clearCart(req.user.id)); }
   catch (error) { sendError(res, error); }
 });
-app.post("/api/orders", requireAuth, (req, res) => {
-  try { res.status(201).json(commerce.placeOrder(req.user.id, req.body?.confirmationId)); }
+app.post("/api/orders/preview", requireAuth, async (req, res) => {
+  try { res.json(await commerce.previewOrder(req.user.id, req.body?.approveOver2000 === true)); }
   catch (error) { sendError(res, error); }
 });
-app.get("/api/orders/:id", requireAuth, (req, res) => {
-  try { res.json(commerce.trackOrder(req.user.id, req.params.id)); }
+app.post("/api/orders", requireAuth, async (req, res) => {
+  try { res.status(201).json(await commerce.placeOrder(req.user.id, req.body?.confirmationId)); }
+  catch (error) { sendError(res, error); }
+});
+app.get("/api/orders/:id", requireAuth, async (req, res) => {
+  try { res.json(await commerce.trackOrder(req.user.id, req.params.id)); }
   catch (error) { sendError(res, error, 404); }
 });
-app.post("/api/orders/:id/cancel", requireAuth, (req, res) => {
-  try { res.json(commerce.cancelOrder(req.user.id, req.params.id)); }
+app.get("/api/orders", requireAuth, (req, res) => res.json(commerce.getOrders(req.user.id)));
+app.post("/api/orders/:id/cancel", requireAuth, async (req, res) => {
+  try { res.json(await commerce.cancelOrder(req.user.id, req.params.id)); }
   catch (error) { sendError(res, error); }
 });
 
@@ -347,8 +356,11 @@ app.use((req, res, next) => {
   res.sendFile(path.join(webRoot, "index.html"));
 });
 
-setInterval(() => commerce.simulateOrders(), 4000).unref();
+setInterval(() => {
+  commerce.simulateOrders().catch((error) => console.error("Order simulation failed:", error));
+}, 4000).unref();
 app.listen(port, () => {
   console.log(`Twiggy Genie listening on http://localhost:${port}`);
   console.log(`MCP endpoint: http://localhost:${port}/mcp`);
+  console.log(`Persistence: ${commerce.persistence.kind}`);
 });
