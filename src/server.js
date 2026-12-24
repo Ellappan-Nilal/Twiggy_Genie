@@ -1,4 +1,5 @@
 import express from "express";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -12,8 +13,27 @@ const app = express();
 const commerce = await Commerce.create();
 const chatSessions = new Map();
 const pendingGeniePreviews = new Map();
+const localGenieContexts = new Map();
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../web");
 const port = Number(process.env.PORT || 3000);
+
+function loadLocalEnvironment() {
+  const filename = path.resolve(".env");
+  if (!fs.existsSync(filename)) return;
+  for (const line of fs.readFileSync(filename, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match || process.env[match[1]] !== undefined) continue;
+    let value = match[2];
+    if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+      value = value.slice(1, -1);
+    } else {
+      value = value.replace(/\s+#.*$/, "");
+    }
+    process.env[match[1]] = value;
+  }
+}
+
+loadLocalEnvironment();
 
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(webRoot));
@@ -279,14 +299,218 @@ async function callModel(messages, onDelta) {
   };
 }
 
-app.post("/api/chat", requireAuth, async (req, res) => {
-  if (!process.env.LLM_API_KEY) {
-    return res.status(503).json({ error: "Configure LLM_API_KEY and optionally LLM_BASE_URL and LLM_MODEL to enable Genie chat." });
+function localGenieText(res, text) {
+  event(res, "delta", { text });
+  event(res, "done", { tokenUsage: 0, orderCostEstimate: 0, mode: "catalogue" });
+  res.end();
+}
+
+async function runLocalGenie(req, res, key, input) {
+  let context = localGenieContexts.get(key);
+  if (!context) {
+    context = { recommendations: [], confirmationId: "", awaitingAmountApproval: false, introduced: false };
+    localGenieContexts.set(key, context);
   }
+  res.status(200).set({
+    "content-type": "text/event-stream",
+    "cache-control": "no-cache, no-transform",
+    connection: "keep-alive"
+  });
+  res.flushHeaders();
+
+  const tool = async (name, args = {}) => {
+    event(res, "tool", { name, input: args });
+    let result;
+    try {
+      result = await executeTool(commerce, req.user.id, name, args);
+    } catch (error) {
+      result = { error: error instanceof Error ? error.message : String(error) };
+    }
+    event(res, "tool_result", { name, result });
+    return result;
+  };
+  const reply = (text) => {
+    const intro = context.introduced
+      ? ""
+      : "I’m using Twiggy’s local catalogue right now, so I can still find safe dishes and help with your cart. ";
+    context.introduced = true;
+    localGenieText(res, `${intro}${text}`);
+  };
+
+  try {
+    if (context.awaitingAmountApproval && explicitYes(input)) {
+      const preview = await tool("preview_order", { approveOver2000: true });
+      context.awaitingAmountApproval = false;
+      if (preview.error) return reply(preview.error);
+      context.confirmationId = preview.confirmationId || "";
+      return reply("Amount approved. Review the order preview, then confirm separately if you want me to place it.");
+    }
+    if (context.confirmationId && explicitYes(input)) {
+      const order = await tool("place_order", { confirmationId: context.confirmationId });
+      context.confirmationId = "";
+      if (order.error) return reply(order.error);
+      return reply(`Your order is placed! Order ${order.id} is now ${order.status.toLowerCase()}.`);
+    }
+    if ((context.confirmationId || context.awaitingAmountApproval) && /^(no|cancel|go back)[.! ]*$/i.test(input)) {
+      context.confirmationId = "";
+      context.awaitingAmountApproval = false;
+      return reply("No order was placed. Your cart is unchanged.");
+    }
+    if (context.confirmationId || context.awaitingAmountApproval) {
+      context.confirmationId = "";
+      context.awaitingAmountApproval = false;
+    }
+
+    if (/\b(clear|empty)\s+(my\s+)?cart\b/i.test(input)) {
+      const result = await tool("clear_cart");
+      context.recommendations = [];
+      if (result.error) return reply(result.error);
+      return reply("Your cart is clear. Nothing has been ordered.");
+    }
+    if (/\b(cart|basket)\b/i.test(input) && /\b(show|view|what|check)\b/i.test(input)) {
+      const cart = await tool("view_cart");
+      if (cart.error) return reply(cart.error);
+      return reply(cart.items.length
+        ? `Your cart has ${cart.itemCount} item(s), subtotal ₹${cart.subtotal}. Ask me to preview it when you’re ready.`
+        : "Your cart is empty. I can find something for you.");
+    }
+    if (/\b(preview|checkout|place (?:an )?order|order it|ready to order)\b/i.test(input)) {
+      const preview = await tool("preview_order");
+      if (preview.error) return reply(preview.error);
+      if (preview.requiresUserApproval) {
+        context.awaitingAmountApproval = true;
+        return reply(`Your cart subtotal is ₹${preview.cart.subtotal}, above ₹2,000. Approve this amount to see the order preview; nothing will be placed yet.`);
+      }
+      context.confirmationId = preview.confirmationId || "";
+      return reply(`Order preview ready: ${preview.cart.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")} · ₹${preview.total}. This is not ordered yet—confirm only if you want me to place it.`);
+    }
+    if (/\b(add|put|take|make it|make that)\b/i.test(input) && context.recommendations.length) {
+      const cart = await tool("view_cart");
+      if (cart.error) return reply(cart.error);
+      const requestedName = input.match(/\b(?:add|take)\s+(.+?)(?:\s+to\s+(?:my\s+)?cart)?[.!?]*$/i)?.[1]?.toLowerCase();
+      const recommendation = (requestedName && context.recommendations.find((item) =>
+        requestedName.includes(item.name.toLowerCase()) || item.name.toLowerCase().includes(requestedName)))
+        || context.recommendations[0];
+      const quantityWords = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+      const quantityMatch = input.match(/\b(one|two|three|four|five|\d+)\b/i);
+      const desiredQuantity = quantityMatch
+        ? Number(quantityWords[quantityMatch[1].toLowerCase()] || quantityMatch[1])
+        : 1;
+      const currentQuantity = cart.items.find((item) => item.dishId === recommendation.id)?.quantity || 0;
+      let result;
+      if (desiredQuantity > currentQuantity) {
+        result = await tool("add_to_cart", { dishId: recommendation.id, quantity: desiredQuantity - currentQuantity });
+      } else if (desiredQuantity < currentQuantity) {
+        result = await tool("remove_from_cart", { dishId: recommendation.id, quantity: currentQuantity - desiredQuantity });
+      } else {
+        return reply(`${recommendation.name} is already in your cart in that quantity.`);
+      }
+      context.confirmationId = "";
+      context.awaitingAmountApproval = false;
+      if (result.error) return reply(result.error);
+      return reply(`Added ${desiredQuantity} × ${recommendation.name} to your cart. Nothing has been ordered.`);
+    }
+    if (/\b(remove|delete)\b/i.test(input)) {
+      const cart = await tool("view_cart");
+      if (cart.error) return reply(cart.error);
+      const match = cart.items.find((item) => input.toLowerCase().includes(item.name.toLowerCase())) || cart.items.at(-1);
+      if (!match) return reply("Your cart is already empty.");
+      const result = await tool("remove_from_cart", { dishId: match.dishId });
+      if (result.error) return reply(result.error);
+      context.confirmationId = "";
+      return reply(`Removed ${match.name} from your cart.`);
+    }
+
+    const profile = req.user.profile;
+    const priceMatch = input.match(/\b(?:under|below|less than|up to|upto|max(?:imum)?)\s*₹?\s*(\d{2,5})\b/i)
+      || input.match(/₹\s*(\d{2,5})/);
+    const etaMatch = input.match(/(?:within|in|arriv\w*\s+in|under)\s*(\d{1,2})\s*(?:-| )?(?:min|mins|minutes)\b/i);
+    const maxPrice = priceMatch ? Number(priceMatch[1]) : profile.budget;
+    const maxEta = etaMatch ? Number(etaMatch[1]) : undefined;
+    const lowerText = input.toLowerCase();
+    const cuisine = commerce.restaurants
+      .map((restaurant) => restaurant.cuisine)
+      .find((value) => lowerText.includes(value.toLowerCase()));
+    const normalizeAllergen = (value) => ({
+      peanuts: "peanut",
+      "tree nuts": "tree_nut",
+      "tree-nut": "tree_nut",
+      milk: "dairy",
+      eggs: "egg"
+    }[value.toLowerCase()] || value.toLowerCase());
+    const explicitAllergens = ["peanuts", "peanut", "tree nuts", "tree_nut", "tree-nut", "milk", "dairy", "soy", "gluten", "eggs", "egg", "shellfish", "sesame"]
+      .filter((allergen) => new RegExp(`\\b(?:no|without|free of)\\s+${allergen.replace("_", "[ _-]?")}\\b`, "i").test(input))
+      .map(normalizeAllergen);
+    const searchArgs = {
+      maxPrice,
+      ...(cuisine ? { cuisine } : {}),
+      ...(maxEta ? { maxEta } : {}),
+      ...(profile.diet === "veg" || /\bvegetarian\b|\bveg only\b/i.test(input) ? { vegOnly: true } : {}),
+      ...(/\b(spicy|spicier|hot)\b/i.test(input) ? { minSpice: 4 } : {}),
+      ...(/\b(mild|less spicy)\b/i.test(input) ? { maxSpice: 2 } : {})
+    };
+    const restaurants = await tool("search_restaurants", searchArgs);
+    if (!Array.isArray(restaurants)) return reply(restaurants.error || "I couldn’t search restaurants right now.");
+
+    const recommendationsByDish = new Map();
+    for (const restaurant of restaurants.slice(0, 8)) {
+      const menu = await tool("get_menu", { restaurantId: restaurant.id });
+      if (!Array.isArray(menu.items)) continue;
+      for (const dish of menu.items) {
+        if (dish.price > maxPrice) continue;
+        if (/\bjain\b/i.test(input) && (!dish.veg || !dish.jainFriendly)) continue;
+        if (/\bvegetarian\b|\bveg only\b/i.test(input) && !dish.veg) continue;
+        if (/\b(spicy|spicier|hot)\b/i.test(input) && dish.spiceLevel < 4) continue;
+        if (/\b(mild|less spicy)\b/i.test(input) && dish.spiceLevel > 2) continue;
+        if (dish.allergens.some((allergen) => explicitAllergens.includes(normalizeAllergen(allergen)))) continue;
+        const eta = Math.ceil(restaurant.distanceKm * 4 + dish.prepTime);
+        if (maxEta && eta > maxEta) continue;
+        const recommendation = {
+          id: dish.id,
+          name: dish.name,
+          price: dish.price,
+          veg: dish.veg,
+          jainFriendly: dish.jainFriendly,
+          spiceLevel: dish.spiceLevel,
+          allergens: dish.allergens,
+          prepTime: dish.prepTime,
+          eta,
+          restaurantId: restaurant.id,
+          restaurantName: restaurant.name,
+          rating: restaurant.rating
+        };
+        const key = `${restaurant.id}:${dish.name.normalize("NFKC").trim().toLowerCase()}`;
+        const existing = recommendationsByDish.get(key);
+        if (!existing || recommendation.price < existing.price) {
+          recommendationsByDish.set(key, recommendation);
+        }
+      }
+    }
+    const recommendations = [...recommendationsByDish.values()];
+    recommendations.sort((a, b) => b.rating - a.rating || a.eta - b.eta);
+    context.recommendations = recommendations.slice(0, 4);
+    if (!context.recommendations.length) {
+      return reply("I couldn’t find an open dish matching those constraints in your city and dietary profile. Try a higher budget or a longer delivery window.");
+    }
+    event(res, "recommendations", { items: context.recommendations });
+    const picks = context.recommendations.map((item) =>
+      `${item.name} at ${item.restaurantName} · ₹${item.price} · about ${item.eta} min`).join("\n");
+    const allergyNote = explicitAllergens.length
+      ? ` I excluded dishes listing ${[...new Set(explicitAllergens)].join(", ")}.`
+      : "";
+    reply(`Here are safe options from open restaurants:\n${picks}${allergyNote}\nChoose Add to Cart on a dish card when you’re ready.`);
+  } catch (error) {
+    event(res, "error", { error: error instanceof Error ? error.message : String(error) });
+    res.end();
+  }
+}
+
+app.post("/api/chat", requireAuth, async (req, res) => {
   const sessionId = String(req.body?.sessionId || "");
   const input = String(req.body?.message || "").trim();
   if (!sessionId || !input || input.length > 2000) return sendError(res, new Error("sessionId and a message of at most 2,000 characters are required"));
   const key = `${req.user.id}:${sessionId}`;
+  if (!process.env.LLM_API_KEY) return runLocalGenie(req, res, key, input);
   let messages = chatSessions.get(key);
   if (!messages) {
     messages = [{

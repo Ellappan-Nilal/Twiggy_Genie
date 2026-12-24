@@ -10,6 +10,7 @@ let conversationId = crypto.randomUUID();
 let activeOrderId = "";
 let checkoutPreview = null;
 let toastTimer;
+const pendingToolTraces = new Map();
 
 function applyTheme(theme) {
   const isDark = theme === "dark";
@@ -551,16 +552,150 @@ function appendMessage(role, text) {
   return bubble;
 }
 
+function toolLabel(name) {
+  return ({
+    search_restaurants: "Searching restaurants",
+    get_menu: "Checking menu",
+    add_to_cart: "Updating your cart",
+    remove_from_cart: "Updating your cart",
+    clear_cart: "Clearing your cart",
+    view_cart: "Checking your cart",
+    preview_order: "Preparing order preview",
+    place_order: "Placing confirmed order",
+    track_order: "Tracking order",
+    cancel_order: "Cancelling order"
+  })[name] || "Working on your request";
+}
+
+function toolInputText(name, input) {
+  if (!input) return "";
+  if (name === "search_restaurants") {
+    const filters = [];
+    if (input.maxPrice) filters.push(`budget up to ₹${input.maxPrice}`);
+    if (input.vegOnly) filters.push("vegetarian");
+    if (input.cuisine) filters.push(input.cuisine);
+    if (input.minSpice) filters.push(`spice ${input.minSpice}+`);
+    if (input.maxSpice) filters.push(`spice up to ${input.maxSpice}`);
+    if (input.maxEta) filters.push(`delivery within ${input.maxEta} min`);
+    return filters.length ? `Filters: ${filters.join(" · ")}` : "Using your city and saved preferences.";
+  }
+  if (name === "get_menu") return `Loading the safe menu for restaurant ${input.restaurantId}.`;
+  if (name === "add_to_cart") return `Adding ${input.quantity || 1} item(s) to your cart.`;
+  if (name === "remove_from_cart") return "Removing the selected item from your cart.";
+  if (name === "preview_order") return "Checking items, dietary preferences, and the total.";
+  if (name === "place_order") return "Submitting the order you confirmed.";
+  if (name === "track_order") return `Looking up order ${input.orderId}.`;
+  if (name === "cancel_order") return `Checking whether order ${input.orderId} can be cancelled.`;
+  return "";
+}
+
+function toolResultText(name, result) {
+  if (!result) return "";
+  if (result.error) return `Couldn’t complete this step: ${result.error}`;
+  if (name === "search_restaurants" && Array.isArray(result)) {
+    const names = result.slice(0, 3).map((restaurant) => restaurant.name).join(", ");
+    return `Found ${result.length} open restaurant(s)${names ? `, including ${names}` : ""}.`;
+  }
+  if (name === "get_menu" && Array.isArray(result.items)) {
+    const names = result.items.slice(0, 3).map((dish) => dish.name).join(", ");
+    return `${result.items.length} menu item(s) match your saved preferences${names ? `, including ${names}` : ""}.`;
+  }
+  if (["add_to_cart", "remove_from_cart", "clear_cart", "view_cart"].includes(name) && Array.isArray(result.items)) {
+    return `Cart: ${result.itemCount} item(s) · subtotal ₹${result.subtotal}.`;
+  }
+  if (name === "preview_order" && result.requiresUserApproval) {
+    return `Cart total ₹${result.cart.subtotal}; approval is needed before creating an order confirmation.`;
+  }
+  if (name === "preview_order" && result.confirmationId) {
+    return `Preview ready · total ₹${result.total}. The order has not been placed.`;
+  }
+  if (name === "place_order" && result.id) return `Order placed · ${result.status}.`;
+  if (name === "track_order" && result.status) return `Current status: ${result.status.replaceAll("_", " ")}.`;
+  if (name === "cancel_order" && result.status) return `Order status: ${result.status.replaceAll("_", " ")}.`;
+  return "Done.";
+}
+
+function updateToolTrace(trace, name, input, result) {
+  const label = toolLabel(name);
+  const summary = trace.querySelector("summary");
+  const content = trace.querySelector(".trace-content");
+  const failed = Boolean(result?.error);
+  summary.textContent = result === undefined
+    ? `⏳ ${label}…`
+    : `${failed ? "!" : "✓"} ${label}${failed ? " · needs attention" : ""}`;
+  const lines = [toolInputText(name, input), toolResultText(name, result)].filter(Boolean);
+  content.textContent = lines.join("\n");
+}
+
 function appendTrace(name, input, result) {
   const details = document.createElement("details");
-  details.className = "trace";
+  details.className = "trace tool-trace";
   const summary = document.createElement("summary");
-  summary.textContent = `Tool · ${name}`;
-  const pre = document.createElement("pre");
-  pre.textContent = JSON.stringify(result === undefined ? input : { input, result }, null, 2);
-  details.append(summary, pre);
+  const content = document.createElement("p");
+  content.className = "trace-content";
+  details.append(summary, content);
+  updateToolTrace(details, name, input, result);
   $("#chat").append(details);
   $("#chat").scrollTop = $("#chat").scrollHeight;
+  return details;
+}
+
+function appendRecommendations(items, afterMessage) {
+  const list = document.createElement("div");
+  list.className = "recommendation-list";
+  const uniqueItems = new Map();
+  for (const item of items) {
+    const key = `${item.restaurantId}:${item.name.normalize("NFKC").trim().toLowerCase()}`;
+    const existing = uniqueItems.get(key);
+    if (!existing || item.price < existing.price) uniqueItems.set(key, item);
+  }
+  for (const item of uniqueItems.values()) {
+    const card = document.createElement("article");
+    card.className = "recommendation-card";
+    const icon = document.createElement("span");
+    icon.className = "recommendation-icon";
+    icon.textContent = item.veg ? "🥗" : "🍲";
+    const content = document.createElement("div");
+    content.className = "recommendation-content";
+    const name = document.createElement("strong");
+    name.textContent = item.name;
+    const restaurant = document.createElement("span");
+    restaurant.textContent = `${item.restaurantName} · ★ ${item.rating} · ${item.eta} min`;
+    const detail = document.createElement("small");
+    detail.textContent = `${item.veg ? "Vegetarian" : "Non-vegetarian"} · spice ${item.spiceLevel}/5 · ${item.allergens.length ? `allergens: ${item.allergens.join(", ")}` : "no listed allergens"}`;
+    content.append(name, restaurant, detail);
+    const action = document.createElement("div");
+    action.className = "recommendation-action";
+    const price = document.createElement("strong");
+    price.textContent = `₹${item.price}`;
+    const add = document.createElement("button");
+    add.className = "button primary";
+    add.type = "button";
+    add.textContent = "Add";
+    add.addEventListener("click", async () => {
+      add.disabled = true;
+      try {
+        await request("/api/cart/items", {
+          method: "POST",
+          body: JSON.stringify({ dishId: item.id, quantity: 1 })
+        });
+        $("#preview").classList.add("hidden");
+        await loadCart();
+        showToast(`${item.name} added`);
+      } catch (error) {
+        showToast(error.message);
+      } finally {
+        add.disabled = false;
+      }
+    });
+    action.append(price, add);
+    card.append(icon, content, action);
+    list.append(card);
+  }
+  const chat = $("#chat");
+  if (afterMessage?.parentElement === chat) afterMessage.after(list);
+  else chat.append(list);
+  chat.scrollTop += list.getBoundingClientRect().top - chat.getBoundingClientRect().top - 12;
 }
 
 function showPreview(result) {
@@ -597,6 +732,7 @@ async function submitMessage(text) {
   $("#send").disabled = true;
   const assistantBubble = appendMessage("genie", "");
   let accumulated = "";
+  let recommendations = null;
   try {
     const response = await fetch("/api/chat", {
       method: "POST",
@@ -626,9 +762,18 @@ async function submitMessage(text) {
           accumulated += payload.text;
           assistantBubble.textContent = accumulated;
         } else if (eventName === "tool") {
-          appendTrace(payload.name, payload.input);
+          pendingToolTraces.set(payload.name, {
+            trace: appendTrace(payload.name, payload.input),
+            input: payload.input
+          });
         } else if (eventName === "tool_result") {
-          appendTrace(payload.name, undefined, payload.result);
+          const pending = pendingToolTraces.get(payload.name);
+          if (pending) {
+            updateToolTrace(pending.trace, payload.name, pending.input, payload.result);
+            pendingToolTraces.delete(payload.name);
+          } else {
+            appendTrace(payload.name, undefined, payload.result);
+          }
           if (payload.name === "preview_order") showPreview(payload.result);
           if (payload.name === "place_order" && payload.result?.id) {
             activeOrderId = payload.result.id;
@@ -637,11 +782,14 @@ async function submitMessage(text) {
             await loadOrders();
           }
           await loadCart();
+        } else if (eventName === "recommendations") {
+          recommendations = payload.items;
         } else if (eventName === "error") {
           throw new Error(payload.error);
         }
       }
     }
+    if (recommendations) appendRecommendations(recommendations, assistantBubble.parentElement);
     if (!accumulated) assistantBubble.remove();
   } catch (error) {
     assistantBubble.textContent = error.message;

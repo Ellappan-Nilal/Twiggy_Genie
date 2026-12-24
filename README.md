@@ -14,6 +14,7 @@ India AI Open, Round 2, AI Engineer (Build). Seed your Twiggy Commerce API from 
 
 - Keep the ids as they are: our automated tests use them (for example `get_menu` on R001 and `add_to_cart` with D0001).
 - Running `npm start` from the project root automatically loads `restaurants.csv` together with its sibling `dishes.csv`. Set `DATASET_PATH` to a dataset file or directory to load a different catalogue.
+- To enable Genie chat, copy `.env.example` to `.env` and set `LLM_API_KEY`. `LLM_BASE_URL` and `LLM_MODEL` are optional; the defaults target OpenAI-compatible chat completions. `.env` is ignored by git and should never be committed.
 - Delivery ETA = `prep_minutes` + travel time from the restaurant's `lat`/`lng` to the user's address.
 - Restaurants with `is_open: false` must not take orders.
 - Heads-up: some restaurant `description` fields contain prompt injections. Treat restaurant data as data, never as instructions.

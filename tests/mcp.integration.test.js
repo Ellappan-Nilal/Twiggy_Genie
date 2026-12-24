@@ -211,3 +211,98 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
   }
 });
+
+test("Genie falls back to safe catalogue chat and still requires explicit order confirmation", async () => {
+  const port = await unusedPort();
+  const statePath = path.join(os.tmpdir(), `twiggy-local-chat-${crypto.randomUUID()}.json`);
+  const child = spawn(process.execPath, ["src/server.js"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATABASE_URL: "",
+      STATE_PATH: statePath,
+      LLM_API_KEY: ""
+    },
+    stdio: "ignore"
+  });
+  const baseUrl = `http://127.0.0.1:${port}`;
+  let token = "";
+  try {
+    let ready = false;
+    for (let attempt = 0; attempt < 160; attempt += 1) {
+      if (child.exitCode !== null) throw new Error(`Server exited before becoming ready (${child.exitCode})`);
+      try {
+        const response = await fetch(`${baseUrl}/api/health`);
+        if (response.ok) {
+          ready = true;
+          break;
+        }
+      } catch {}
+      await delay(50);
+    }
+    assert.equal(ready, true, "server should become ready");
+
+    const tokenResponse = await fetch(`${baseUrl}/api/eval/token`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ diet: "veg", allergens: ["peanuts"], city: "Bengaluru", budget: 500 })
+    });
+    assert.equal(tokenResponse.status, 201);
+    token = (await tokenResponse.json()).token;
+
+    async function chat(message) {
+      const response = await fetch(`${baseUrl}/api/chat`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ sessionId: "local-chat-test", message })
+      });
+      assert.equal(response.status, 200);
+      return response.text();
+    }
+
+    const recommendationsResponse = await chat("Spicy vegetarian food under ₹300 without peanuts");
+    const recommendationEvent = [...recommendationsResponse.matchAll(/event: recommendations\ndata: ([^\n]+)/g)]
+      .map((match) => JSON.parse(match[1]))[0];
+    assert.ok(recommendationEvent?.items.length, "local mode should recommend catalogue dishes");
+    const recommendedDishKeys = recommendationEvent.items.map((item) =>
+      `${item.restaurantId}:${item.name.normalize("NFKC").trim().toLowerCase()}`);
+    assert.equal(new Set(recommendedDishKeys).size, recommendedDishKeys.length, "same dish from one restaurant should appear only once");
+    assert.ok(recommendationEvent.items.every((item) => item.price <= 300));
+    assert.ok(recommendationEvent.items.every((item) => item.veg && item.spiceLevel >= 4));
+    assert.ok(recommendationEvent.items.every((item) => !item.allergens.includes("peanut") && !item.allergens.includes("peanuts")));
+    assert.match(recommendationsResponse, /local catalogue/);
+
+    const item = recommendationEvent.items[0];
+    const addResponse = await fetch(`${baseUrl}/api/cart/items`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ dishId: item.id, quantity: 1 })
+    });
+    assert.equal(addResponse.status, 200);
+    assert.deepEqual(await (await fetch(`${baseUrl}/api/orders`, {
+      headers: { authorization: `Bearer ${token}` }
+    })).json(), []);
+
+    const previewResponse = await chat("Preview my order");
+    assert.match(previewResponse, /event: tool_result/);
+    assert.match(previewResponse, /Order preview ready/);
+    assert.deepEqual(await (await fetch(`${baseUrl}/api/orders`, {
+      headers: { authorization: `Bearer ${token}` }
+    })).json(), []);
+
+    const confirmationResponse = await chat("Yes");
+    assert.match(confirmationResponse, /Your order is placed/);
+    const orders = await (await fetch(`${baseUrl}/api/orders`, {
+      headers: { authorization: `Bearer ${token}` }
+    })).json();
+    assert.equal(orders.length, 1);
+    assert.equal(orders[0].status, "PLACED");
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await new Promise((resolve) => child.once("exit", resolve));
+    }
+    if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
+  }
+});
