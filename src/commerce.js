@@ -166,8 +166,8 @@ export class Commerce {
     const allergens = new Set(user.profile.allergens);
     if (dish.allergens.some((allergen) => allergens.has(String(allergen).toLowerCase()))) return false;
     if (user.profile.diet === "veg" && !dish.veg) return false;
-    if (user.profile.diet === "jain" && !dish.jainFriendly) return false;
-    if (user.profile.diet === "eggetarian" && !dish.veg && !/egg/i.test(dish.name)) return false;
+    if (user.profile.diet === "jain" && (!dish.veg || !dish.jainFriendly)) return false;
+    if (user.profile.diet === "eggetarian" && !dish.veg && dish.vegType !== "egg" && !/egg/i.test(dish.name)) return false;
     return true;
   }
 

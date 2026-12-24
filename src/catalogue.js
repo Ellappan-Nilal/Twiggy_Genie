@@ -80,7 +80,10 @@ function normalizeRestaurant(restaurant, index) {
       id: String(dish.id || dish.dishId || dish.dish_id || `${restaurantId}-d${dishIndex + 1}`),
       name: String(dish.name || dish.dishName || dish.dish_name || `Dish ${dishIndex + 1}`),
       price: Number(dish.price ?? dish.priceInr ?? dish.price_inr ?? 0),
-      veg: asBoolean(dish.veg ?? dish.vegetarian ?? dish.isVeg ?? dish.is_veg),
+      vegType: String(dish.vegType ?? dish.veg_type ?? "").toLowerCase(),
+      veg: dish.vegType || dish.veg_type
+        ? String(dish.vegType || dish.veg_type).toLowerCase() === "veg"
+        : asBoolean(dish.veg ?? dish.vegetarian ?? dish.isVeg ?? dish.is_veg),
       jainFriendly: asBoolean(dish.jainFriendly ?? dish.jain_friendly),
       spiceLevel: Number(dish.spiceLevel ?? dish.spice_level ?? 1),
       allergens: listValue(dish.allergens),
@@ -171,13 +174,14 @@ function loadCsvDataset(filename) {
       };
       restaurants.set(restaurantId, restaurant);
     }
-    const dishName = row.dishName || row.dish_name || (!restaurantFile ? row.name : "");
+    const dishName = row.dishName || row.dish_name || row.name;
     if (!dishName) continue;
     restaurant.dishes.push({
-      id: row.dishId || row.dish_id,
+      id: row.id || row.dishId || row.dish_id,
       name: dishName,
       description: row.dishDescription || row.dish_description,
       price: row.price || row.priceInr || row.price_inr,
+      vegType: row.veg_type,
       veg: row.veg || row.vegetarian,
       jainFriendly: row.jainFriendly || row.jain_friendly,
       spiceLevel: row.spiceLevel || row.spice_level,
@@ -210,16 +214,18 @@ export function loadCatalogue() {
   }
   if (configured && fs.existsSync(configured) && fs.statSync(configured).isDirectory()) {
     const directory = path.resolve(configured);
-    const jsonFile = ["restaurants.json", "dataset.json"].map((name) => path.join(directory, name)).find((file) => fs.existsSync(file));
-    if (jsonFile) return loadExternalDataset(jsonFile);
     const csvFile = ["restaurants.csv", "dishes.csv", "menu.csv"].map((name) => path.join(directory, name)).find((file) => fs.existsSync(file));
     if (csvFile) return loadExternalDataset(csvFile);
+    const jsonFile = ["restaurants.json", "dataset.json"].map((name) => path.join(directory, name)).find((file) => fs.existsSync(file));
+    if (jsonFile) return loadExternalDataset(jsonFile);
     throw new Error(`No supported dataset found in ${directory}`);
   }
   const candidates = configured ? [path.resolve(configured)] : [
     path.resolve("data/restaurants.json"),
     path.resolve("data/dataset.json"),
+    path.resolve("restaurants.csv"),
     path.resolve("data/restaurants.csv"),
+    path.resolve("restaurants.json"),
     path.resolve("data/dishes.csv")
   ];
   const dataset = candidates.find((candidate) => fs.existsSync(candidate));
@@ -229,7 +235,9 @@ export function loadCatalogue() {
 export const catalogueInfo = {
   fallback: !process.env.DATASET_PATH && !fs.existsSync(path.resolve("data/restaurants.json")) &&
     !fs.existsSync(path.resolve("data/dataset.json")) &&
+    !fs.existsSync(path.resolve("restaurants.csv")) &&
     !fs.existsSync(path.resolve("data/restaurants.csv")) &&
+    !fs.existsSync(path.resolve("restaurants.json")) &&
     !fs.existsSync(path.resolve("data/dishes.csv")),
   fallbackRestaurants: 120,
   fallbackDishesPerRestaurant: 25

@@ -21,16 +21,22 @@ async function createUser(profile = {}) {
   });
 }
 
-test("fallback catalogue contains 120 restaurants and 3,000 dishes", () => {
+test("the CSV catalogue loads 120 restaurants, 3,000 dishes, and source IDs", () => {
   assert.equal(commerce.restaurants.length, 120);
   assert.equal(commerce.restaurants.reduce((sum, restaurant) => sum + restaurant.dishes.length, 0), 3000);
+  const restaurant = commerce.restaurants.find((item) => item.id === "R001");
+  assert.equal(restaurant.name, "Chaat Hub 1");
+  assert.equal(restaurant.dishes[0].id, "D0001");
+  assert.equal(restaurant.dishes[0].name, "Mysore Masala Dosa");
+  assert.equal(restaurant.dishes[0].vegType, "veg");
 });
 
 test("menus and cart additions enforce diet and allergens", async () => {
-  const { user } = await createUser({ allergens: ["dairy"] });
   const restaurant = commerce.restaurants.find((item) => item.isOpen);
-  const safeDish = restaurant.dishes.find((dish) => dish.veg && !dish.allergens.includes("dairy"));
-  const unsafeDish = restaurant.dishes.find((dish) => dish.allergens.includes("dairy"));
+  const unsafeDish = restaurant.dishes.find((dish) => dish.allergens.length);
+  const allergen = unsafeDish.allergens[0];
+  const { user } = await createUser({ allergens: [allergen] });
+  const safeDish = restaurant.dishes.find((dish) => dish.veg && !dish.allergens.includes(allergen));
   const meatDish = restaurant.dishes.find((dish) => !dish.veg);
 
   assert.ok(commerce.getMenu(user.id, restaurant.id).items.some((dish) => dish.id === safeDish.id));
