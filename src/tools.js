@@ -18,7 +18,10 @@ export const toolSchemas = {
   remove_from_cart: z.object({ dishId: z.string().min(1), quantity: z.number().int().positive().optional() }),
   clear_cart: z.object({}),
   view_cart: z.object({}),
-  preview_order: z.object({ approveOver2000: z.boolean().default(false) }),
+  preview_order: z.object({
+    approveOver2000: z.boolean().default(false),
+    maxTotal: z.number().positive().optional()
+  }),
   place_order: z.object({
     confirmationId: z.string().min(1),
     paymentMethod: z.enum(["demo_upi", "demo_card", "cash_on_delivery"]).optional()
@@ -34,7 +37,7 @@ const descriptions = {
   remove_from_cart: "Remove a dish or quantity from the user's cart.",
   clear_cart: "Clear all items from the user's cart.",
   view_cart: "Show the user's current cart and subtotal.",
-  preview_order: "Create a short-lived order confirmation after showing the complete cart. Over ₹2,000 requires explicit user approval.",
+  preview_order: "Check an optional stated total budget and create a short-lived confirmation after showing the complete cart. Pass maxTotal when the user gave a spending limit; the server will not create a confirmation if the cart exceeds it. Over ₹2,000 also requires explicit user approval.",
   place_order: "Place an order using the valid confirmation id returned by preview_order. Payment choices are demo UPI, demo card (both simulated with no charge), or cash on delivery. Never invoke until the user explicitly says yes.",
   track_order: "Get the status of one of the user's orders.",
   cancel_order: "Cancel an eligible order belonging to the user."
@@ -63,7 +66,14 @@ const aiInputSchemas = {
   },
   clear_cart: { type: "object", properties: {}, additionalProperties: false },
   view_cart: { type: "object", properties: {}, additionalProperties: false },
-  preview_order: { type: "object", properties: { approveOver2000: { type: "boolean" } }, additionalProperties: false },
+  preview_order: {
+    type: "object",
+    properties: {
+      approveOver2000: { type: "boolean" },
+      maxTotal: { type: "number", exclusiveMinimum: 0 }
+    },
+    additionalProperties: false
+  },
   place_order: {
     type: "object",
     properties: {
@@ -97,7 +107,7 @@ export async function executeTool(commerce, userId, name, input = {}) {
     case "remove_from_cart": return commerce.removeFromCart(userId, args.dishId, args.quantity);
     case "clear_cart": return commerce.clearCart(userId);
     case "view_cart": return commerce.getCart(userId);
-    case "preview_order": return commerce.previewOrder(userId, args.approveOver2000);
+    case "preview_order": return commerce.previewOrder(userId, args.approveOver2000, args.maxTotal);
     case "place_order": return commerce.placeOrder(userId, args.confirmationId, args.paymentMethod);
     case "track_order": return commerce.trackOrder(userId, args.orderId);
     case "cancel_order": return commerce.cancelOrder(userId, args.orderId);

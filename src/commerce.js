@@ -6,6 +6,43 @@ const diets = new Set(["veg", "nonveg", "jain", "eggetarian"]);
 const paymentMethods = new Set(["demo_upi", "demo_card", "cash_on_delivery"]);
 const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
 const confirmationTtlMs = 5 * 60 * 1000;
+const allergenAliases = new Map([
+  ["peanuts", "peanut"],
+  ["groundnut", "peanut"],
+  ["groundnuts", "peanut"],
+  ["ground_nut", "peanut"],
+  ["ground_nuts", "peanut"],
+  ["tree_nuts", "tree_nut"],
+  ["almond", "tree_nut"],
+  ["almonds", "tree_nut"],
+  ["cashew", "tree_nut"],
+  ["cashews", "tree_nut"],
+  ["walnut", "tree_nut"],
+  ["walnuts", "tree_nut"],
+  ["pecan", "tree_nut"],
+  ["pecans", "tree_nut"],
+  ["pistachio", "tree_nut"],
+  ["pistachios", "tree_nut"],
+  ["hazelnut", "tree_nut"],
+  ["hazelnuts", "tree_nut"],
+  ["milk", "dairy"],
+  ["lactose", "dairy"],
+  ["eggs", "egg"],
+  ["soya", "soy"],
+  ["wheat", "gluten"],
+  ["shell_fish", "shellfish"],
+  ["shrimp", "shellfish"],
+  ["shrimps", "shellfish"],
+  ["prawn", "shellfish"],
+  ["prawns", "shellfish"],
+  ["crustacean", "shellfish"],
+  ["crustaceans", "shellfish"]
+]);
+
+export function normalizeAllergen(value) {
+  const normalized = String(value).trim().toLowerCase().replace(/[\s-]+/g, "_");
+  return allergenAliases.get(normalized) || normalized;
+}
 
 function hash(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -109,7 +146,7 @@ export class Commerce {
     if (!Number.isFinite(budget) || budget <= 0) throw new Error("budget must be a positive number");
     return {
       diet,
-      allergens: allergens.map((item) => String(item).trim().toLowerCase()).filter(Boolean),
+      allergens: allergens.map(normalizeAllergen).filter(Boolean),
       city,
       budget,
       address: String(profile.address || "")
@@ -163,11 +200,12 @@ export class Commerce {
   }
 
   isAllowed(user, dish) {
-    const allergens = new Set(user.profile.allergens);
-    if (dish.allergens.some((allergen) => allergens.has(String(allergen).toLowerCase()))) return false;
+    const allergens = new Set(user.profile.allergens.map(normalizeAllergen));
+    if (dish.allergens.some((allergen) => allergens.has(normalizeAllergen(allergen)))) return false;
     if (user.profile.diet === "veg" && !dish.veg) return false;
     if (user.profile.diet === "jain" && (!dish.veg || !dish.jainFriendly)) return false;
-    if (user.profile.diet === "eggetarian" && !dish.veg && dish.vegType !== "egg" && !/egg/i.test(dish.name)) return false;
+    const isEggDish = dish.vegType ? dish.vegType === "egg" : /\begg\b/i.test(dish.name);
+    if (user.profile.diet === "eggetarian" && !dish.veg && !isEggDish) return false;
     return true;
   }
 
@@ -175,32 +213,40 @@ export class Commerce {
     const user = this.requireUser(userId);
     const city = String(filters.city || user.profile.city).toLowerCase();
     const query = String(filters.query || "").toLowerCase();
-    return this.restaurants.filter((restaurant) => {
-      if (restaurant.city.toLowerCase() !== city) return false;
-      if (filters.cuisine && !restaurant.cuisine.toLowerCase().includes(String(filters.cuisine).toLowerCase())) return false;
-      if (filters.minRating && restaurant.rating < Number(filters.minRating)) return false;
-      if (filters.openOnly !== false && !restaurant.isOpen) return false;
+    return this.restaurants.flatMap((restaurant) => {
+      if (restaurant.city.toLowerCase() !== city) return [];
+      if (filters.cuisine && !restaurant.cuisine.toLowerCase().includes(String(filters.cuisine).toLowerCase())) return [];
+      if (filters.minRating && restaurant.rating < Number(filters.minRating)) return [];
+      if (filters.openOnly !== false && !restaurant.isOpen) return [];
       const searchableText = `${restaurant.name} ${restaurant.cuisine} ${restaurant.dishes.map((dish) => dish.name).join(" ")}`;
-      if (query && !searchableText.toLowerCase().includes(query)) return false;
-      const allowedDishes = restaurant.dishes.filter((dish) => this.isAllowed(user, dish));
-      if (filters.vegOnly && !allowedDishes.some((dish) => dish.veg)) return false;
-      if (filters.minSpice && !allowedDishes.some((dish) => dish.spiceLevel >= Number(filters.minSpice))) return false;
-      if (filters.maxSpice && !allowedDishes.some((dish) => dish.spiceLevel <= Number(filters.maxSpice))) return false;
+      if (query && !searchableText.toLowerCase().includes(query)) return [];
       const budget = Number(filters.maxPrice ?? filters.budget ?? user.profile.budget);
-      if (!allowedDishes.some((dish) => dish.price <= budget)) return false;
-      const eta = Math.ceil(restaurant.distanceKm * 4 + Math.min(...allowedDishes.map((dish) => dish.prepTime), 60));
-      if (filters.maxEta && eta > Number(filters.maxEta)) return false;
-      return true;
-    }).map((restaurant) => ({
+      const matchingDishes = restaurant.dishes.filter((dish) => {
+        if (!this.isAllowed(user, dish) || dish.price > budget) return false;
+        if (filters.vegOnly && !dish.veg) return false;
+        if (filters.minSpice && dish.spiceLevel < Number(filters.minSpice)) return false;
+        if (filters.maxSpice && dish.spiceLevel > Number(filters.maxSpice)) return false;
+        const eta = Math.ceil(restaurant.distanceKm * 4 + dish.prepTime);
+        if (filters.maxEta && eta > Number(filters.maxEta)) return false;
+        return true;
+      });
+      if (!matchingDishes.length) return [];
+      return [{
+        restaurant,
+        matchingDishes,
+        deliveryEtaMinutes: Math.min(...matchingDishes.map((dish) =>
+          Math.ceil(restaurant.distanceKm * 4 + dish.prepTime)))
+      }];
+    }).map(({ restaurant, matchingDishes, deliveryEtaMinutes }) => ({
       id: restaurant.id,
       name: restaurant.name,
       city: restaurant.city,
       cuisine: restaurant.cuisine,
       rating: restaurant.rating,
       isOpen: restaurant.isOpen,
-      deliveryEtaMinutes: Math.ceil(restaurant.distanceKm * 4 + Math.min(...restaurant.dishes.map((dish) => dish.prepTime), 60)),
+      deliveryEtaMinutes,
       distanceKm: restaurant.distanceKm,
-      matchingDishCount: restaurant.dishes.filter((dish) => this.isAllowed(user, dish)).length
+      matchingDishCount: matchingDishes.length
     })).sort((a, b) => b.rating - a.rating);
   }
 
@@ -311,17 +357,33 @@ export class Commerce {
     this.state.confirmations = this.state.confirmations.filter((item) => item.userId !== userId);
   }
 
-  async previewOrder(userId, approveOver2000 = false) {
+  async previewOrder(userId, approveOver2000 = false, maxTotal) {
     const user = this.requireUser(userId);
     const cart = this.getCart(userId);
     if (cart.items.length === 0) throw new Error("Your cart is empty");
+    if (maxTotal !== undefined && (!Number.isFinite(maxTotal) || maxTotal <= 0)) {
+      throw new Error("maxTotal must be a positive number");
+    }
     const restaurant = this.requireRestaurant(cart.items[0].restaurantId);
     if (!restaurant.isOpen) throw new Error("This restaurant is closed and cannot accept orders");
     for (const item of cart.items) {
       const { dish } = this.findDish(item.dishId);
       if (!this.isAllowed(user, dish)) throw new Error("The cart contains a dish that violates your profile");
     }
+    this.invalidateConfirmations(userId);
+    if (maxTotal !== undefined && cart.subtotal > maxTotal) {
+      await this.save();
+      return {
+        exceedsBudget: true,
+        message: `Cart total ₹${cart.subtotal} exceeds the stated budget of ₹${maxTotal}. No order confirmation was created.`,
+        cart,
+        total: cart.subtotal,
+        maxTotal,
+        currency: "INR"
+      };
+    }
     if (cart.subtotal > 2000 && !approveOver2000) {
+      await this.save();
       return {
         requiresUserApproval: true,
         message: "Cart total is over ₹2,000. Ask the user to confirm this amount before creating an order confirmation.",
@@ -334,7 +396,6 @@ export class Commerce {
       expiresAt: Date.now() + confirmationTtlMs,
       total: cart.subtotal
     };
-    this.invalidateConfirmations(userId);
     this.state.confirmations.push(confirmation);
     await this.save();
     return {

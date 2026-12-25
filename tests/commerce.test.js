@@ -45,6 +45,72 @@ test("menus and cart additions enforce diet and allergens", async () => {
   await assert.rejects(commerce.addToCart(user.id, meatDish.id), /violates your diet or allergen profile/);
 });
 
+test("allergen aliases match between user profiles and catalogue labels", async () => {
+  const restaurant = commerce.restaurants.find((item) => item.isOpen);
+  const dish = restaurant.dishes[0];
+  const previousAllergens = dish.allergens;
+  dish.allergens = ["walnut"];
+  const { user } = await createUser({ allergens: ["tree nuts"] });
+
+  try {
+    assert.deepEqual(user.profile.allergens, ["tree_nut"]);
+    assert.ok(!commerce.getMenu(user.id, restaurant.id).items.some((item) => item.id === dish.id));
+    await assert.rejects(commerce.addToCart(user.id, dish.id), /violates your diet or allergen profile/);
+  } finally {
+    dish.allergens = previousAllergens;
+  }
+});
+
+test("eggetarian profiles do not allow meat dishes just because the name mentions egg", async () => {
+  const restaurant = commerce.restaurants.find((item) => item.isOpen);
+  const dish = restaurant.dishes.find((item) => !item.veg);
+  const previous = { name: dish.name, vegType: dish.vegType };
+  dish.name = "Chicken Egg Curry";
+  dish.vegType = "nonveg";
+  const { user } = await createUser({ diet: "eggetarian" });
+
+  try {
+    assert.ok(!commerce.getMenu(user.id, restaurant.id).items.some((item) => item.id === dish.id));
+    await assert.rejects(commerce.addToCart(user.id, dish.id), /violates your diet or allergen profile/);
+  } finally {
+    dish.name = previous.name;
+    dish.vegType = previous.vegType;
+  }
+});
+
+test("restaurant search applies dish filters together and reports matching-dish ETA", async () => {
+  const { user } = await createUser();
+  const restaurant = {
+    id: "filter-fixture",
+    name: "Filter Fixture",
+    city: "Bengaluru",
+    cuisine: "Test",
+    rating: 5,
+    distanceKm: 2,
+    isOpen: true,
+    dishes: [
+      { id: "filter-mild", name: "Budget Mild", price: 100, veg: true, jainFriendly: true, allergens: [], spiceLevel: 1, prepTime: 5 },
+      { id: "filter-spicy", name: "Budget Spicy", price: 150, veg: true, jainFriendly: true, allergens: [], spiceLevel: 4, prepTime: 30 },
+      { id: "filter-premium", name: "Premium Spicy", price: 300, veg: true, jainFriendly: true, allergens: [], spiceLevel: 5, prepTime: 3 }
+    ]
+  };
+  commerce.restaurants.push(restaurant);
+
+  try {
+    const [match] = commerce.searchRestaurants(user.id, {
+      query: "Filter Fixture", maxPrice: 200, minSpice: 4
+    });
+    assert.equal(match.id, restaurant.id);
+    assert.equal(match.matchingDishCount, 1);
+    assert.equal(match.deliveryEtaMinutes, 38);
+    assert.ok(!commerce.searchRestaurants(user.id, {
+      query: "Filter Fixture", maxPrice: 120, minSpice: 4
+    }).some((item) => item.id === restaurant.id));
+  } finally {
+    commerce.restaurants.splice(commerce.restaurants.indexOf(restaurant), 1);
+  }
+});
+
 test("closed restaurants cannot accept cart additions", async () => {
   const { user } = await createUser();
   const restaurant = commerce.restaurants.find((item) => !item.isOpen);
@@ -129,6 +195,24 @@ test("over-₹2,000 carts do not receive a confirmation before explicit approval
   assert.equal(approvalRequired.confirmationId, undefined);
   await assert.rejects(commerce.placeOrder(user.id, "made-up-id"), /valid, unexpired confirmation/);
   assert.ok((await commerce.previewOrder(user.id, true)).confirmationId);
+});
+
+test("preview refuses an order above the user's stated total budget", async () => {
+  const { user } = await createUser();
+  const restaurant = commerce.restaurants.find((item) =>
+    item.isOpen && item.dishes.some((dish) => dish.veg && dish.price > 1));
+  const dish = restaurant.dishes.find((item) => item.veg && item.price > 1);
+  await commerce.addToCart(user.id, dish.id);
+
+  const earlierPreview = await commerce.previewOrder(user.id);
+  const overBudget = await commerce.previewOrder(user.id, false, dish.price - 1);
+  assert.equal(overBudget.exceedsBudget, true);
+  assert.equal(overBudget.confirmationId, undefined);
+  assert.equal(commerce.getCart(user.id).itemCount, 1);
+  await assert.rejects(commerce.placeOrder(user.id, earlierPreview.confirmationId), /valid, unexpired confirmation/);
+
+  const withinBudget = await commerce.previewOrder(user.id, false, dish.price);
+  assert.ok(withinBudget.confirmationId);
 });
 
 test("login rotates bearer tokens and preserves the user's profile", async () => {

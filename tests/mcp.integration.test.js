@@ -165,10 +165,14 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     await callTool("add_to_cart", { dishId: dish.id, quantity: 1 }, 6);
     const cartTool = await callTool("view_cart", {}, 7);
     assert.equal(JSON.parse(cartTool.structuredContent.result).itemCount, 1);
-    const previewTool = await callTool("preview_order", {}, 8);
+    const budgetTool = await callTool("preview_order", { maxTotal: dish.price - 1 }, 8);
+    const budgetResult = JSON.parse(budgetTool.structuredContent.result);
+    assert.equal(budgetResult.exceedsBudget, true);
+    assert.equal(budgetResult.confirmationId, undefined);
+    const previewTool = await callTool("preview_order", {}, 9);
     const preview = JSON.parse(previewTool.structuredContent.result);
     assert.ok(preview.confirmationId);
-    const orderTool = await callTool("place_order", { confirmationId: preview.confirmationId }, 9);
+    const orderTool = await callTool("place_order", { confirmationId: preview.confirmationId }, 10);
     const order = JSON.parse(orderTool.structuredContent.result);
     assert.equal(order.status, "PLACED");
     assert.deepEqual(order.payment, {
@@ -181,8 +185,8 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
     assert.equal(ordersResponse.status, 200);
     assert.equal((await ordersResponse.json())[0].id, order.id);
 
-    await callTool("add_to_cart", { dishId: dish.id, quantity: 1 }, 11);
-    const demoPreviewTool = await callTool("preview_order", {}, 12);
+    await callTool("add_to_cart", { dishId: dish.id, quantity: 1 }, 12);
+    const demoPreviewTool = await callTool("preview_order", {}, 13);
     const demoPreview = JSON.parse(demoPreviewTool.structuredContent.result);
     const demoOrderResponse = await fetch(`${baseUrl}/api/orders`, {
       method: "POST",
@@ -200,7 +204,7 @@ test("authenticated Streamable HTTP MCP supports the full order confirmation con
       method: "demo_card",
       status: "SIMULATED"
     });
-    const replay = await callTool("place_order", { confirmationId: preview.confirmationId }, 10);
+    const replay = await callTool("place_order", { confirmationId: preview.confirmationId }, 11);
     assert.equal(replay.isError, true);
   } finally {
     if (child.exitCode === null) {
