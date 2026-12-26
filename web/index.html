@@ -3,17 +3,20 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#fff9f4">
-    <title>Twiggy Genie — food, your way</title>
+    <meta name="theme-color" content="#100b1d">
+    <title>Twiggy — cravings meet intelligence</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <div id="auth" class="auth-shell">
       <section class="auth-card">
-        <a class="brand" href="#"><span class="brand-mark">t</span><span>twiggy<span class="brand-light"> genie</span></span></a>
-        <p class="eyebrow">YOUR FOOD, YOUR WAY</p>
-        <h1>Your cravings.<br>Your rules. Your AI.</h1>
-        <p class="muted">Tell Genie what you’re craving. Your dietary needs and allergies are checked at every step.</p>
+        <a class="brand" href="#"><span class="brand-mark">t</span><span>TWIGGY<span class="brand-light"> / GENIE</span></span></a>
+        <p class="eyebrow"><span class="eyebrow-pulse"></span> YOUR PERSONAL AI FOOD COMPANION</p>
+        <h1>Cravings meet<br><span class="gradient-text">intelligence.</span></h1>
+        <p class="muted">Meet Genie, your personal AI food companion. Discover, customize, and find your perfect meal in a conversation.</p>
         <div class="auth-tabs">
           <button class="tab active" id="login-tab">Log in</button>
           <button class="tab" id="signup-tab">Create account</button>
@@ -37,13 +40,26 @@
         </form>
         <p class="auth-foot">Need an evaluation token? <button class="text-button" id="eval-token">Create test token</button></p>
       </section>
-      <aside class="auth-art"><div class="food-orbit">🥗</div><div class="food-orbit small">🌶️</div><div class="art-copy"><span>Cravings, meet<br>their match.</span><small>Thoughtful picks, safer orders.</small></div></aside>
+      <aside class="auth-art">
+        <div class="auth-art-glow"></div>
+        <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+        <div class="auth-food-image" role="img" aria-label="A colorful fresh Indian meal"></div>
+        <div class="floating-food-card floating-food-top"><span>✦</span><div><strong>Made for your mood</strong><small>Every craving, understood</small></div></div>
+        <div class="floating-food-card floating-food-bottom"><span class="live-dot"></span><div><strong>GENIE AI</strong><small>Thoughtful picks. Safer orders.</small></div></div>
+        <div class="art-copy"><span>Your cravings.<br>Powered by intelligence.</span><small>One conversation away from your next favourite.</small></div>
+      </aside>
     </div>
 
     <div id="app" class="app-shell hidden">
       <header class="topbar">
-        <a class="brand" href="#"><span class="brand-mark">t</span><span>twiggy<span class="brand-light"> genie</span></span></a>
+        <a class="brand" href="#"><span class="brand-mark">t</span><span>TWIGGY<span class="brand-light"> / GENIE</span></span></a>
+        <nav class="top-nav" aria-label="Main navigation">
+          <button type="button" class="top-nav-link active" data-menu-target="genie-section">Genie AI</button>
+          <button type="button" class="top-nav-link" data-menu-target="explore-section">Restaurants</button>
+          <button type="button" class="top-nav-link" data-menu-target="orders-section">My orders</button>
+        </nav>
         <div class="topbar-right">
+          <span class="location-chip"><span>⌖</span><span id="location-label">Your city</span></span>
           <span id="database-chip" class="database-chip">Connecting…</span>
           <span id="profile-chip" class="profile-chip"></span>
           <div class="menu-wrap">
@@ -66,18 +82,34 @@
         </div>
       </header>
       <main class="workspace">
+        <aside class="left-sidebar" aria-label="Workspace navigation">
+          <div class="sidebar-genie">
+            <div class="genie-avatar"><span>✦</span><i></i></div>
+            <div><strong>Genie</strong><small><span class="live-dot"></span> AI is online</small></div>
+          </div>
+          <button class="button new-chat-button" id="new-conversation" type="button"><span>＋</span> New conversation</button>
+          <p class="sidebar-label">WORKSPACE</p>
+          <button class="sidebar-link active" type="button" data-menu-target="genie-section"><span>✧</span> Genie assistant</button>
+          <button class="sidebar-link" type="button" data-menu-target="explore-section"><span>⌕</span> Explore restaurants</button>
+          <button class="sidebar-link" type="button" data-menu-target="cart-section"><span>▣</span> Your cart <span class="sidebar-count" id="sidebar-cart-count">0</span></button>
+          <button class="sidebar-link" type="button" data-menu-target="orders-section"><span>↗</span> Order history</button>
+          <p class="sidebar-label sidebar-profile-label">YOUR PROFILE</p>
+          <button class="sidebar-link profile-nav-link" type="button" data-menu-action="profile"><span>◉</span> Preferences &amp; safety</button>
+          <div class="sidebar-tip"><span>✦ A LITTLE GENIE MAGIC</span><p>Your food preferences and allergies are checked with every recommendation.</p></div>
+          <div class="sidebar-footer"><span class="sidebar-user-avatar" id="sidebar-user-avatar">T</span><div><strong id="sidebar-user-name">Your profile</strong><small id="sidebar-user-city">Personalized for you</small></div><button id="sidebar-profile-button" type="button" aria-label="Edit profile">···</button></div>
+        </aside>
         <section class="chat-column" id="genie-section">
-          <div class="chat-heading"><div><p class="eyebrow">YOUR PERSONAL FOOD GUIDE</p><h1>What sounds good?</h1><p class="chat-subtitle">Tell Genie what you’re craving. Your dietary needs and allergies are checked at every step.</p></div><span class="online"><i></i> Genie is ready</span></div>
+          <div class="chat-heading"><div><p class="eyebrow"><span class="eyebrow-pulse"></span> YOUR PERSONAL AI FOOD COMPANION</p><h1>What sounds <span class="gradient-text">good?</span></h1><p class="chat-subtitle">Tell Genie what you’re craving. Your preferences stay part of every pick.</p></div><span class="online"><i></i> Ready to help</span></div>
           <div class="suggestions" id="suggestions">
-            <button>Spicy veg under ₹300</button><button>Jain dinner for two</button><button>Something here in 30 mins</button>
+            <button>🌶️ Spicy food under ₹300</button><button>🥗 Healthy vegetarian meals</button><button>🥘 Jain-friendly food</button><button>🍕 Something cheesy</button><button>⚡ Delivery within 30 minutes</button>
           </div>
           <div id="chat" class="chat-log" aria-live="polite">
-            <div class="message genie"><span class="avatar">g</span><div class="bubble">Hey! Tell me what you’re in the mood for. I’ll check your preferences and keep you in control before anything gets ordered.</div></div>
+            <div class="message genie"><span class="avatar">✦</span><div class="bubble"><strong>Hey! I’m Genie ✨</strong><br><br>Your personal food assistant is ready.<br><br>Tell me what you’re craving, and I’ll find delicious options that fit your preferences.</div></div>
           </div>
           <form id="chat-form" class="composer">
             <textarea id="message" rows="1" placeholder="Try “something spicy, vegetarian, under ₹300…”" aria-label="Message Genie"></textarea>
             <button class="send-button" id="send" type="submit" aria-label="Send message">↑</button>
-            <div class="composer-note">Genie checks your dietary profile before adding anything.</div>
+            <div class="composer-note"><span>✦</span> Genie checks your dietary profile before adding anything.</div>
           </form>
         </section>
         <aside class="side-column">
@@ -91,6 +123,15 @@
           <section class="panel explore-panel" id="explore-section">
             <div class="panel-title"><div><span class="eyebrow">GOOD THINGS NEARBY</span><h2>Explore</h2></div><button class="icon-button" id="refresh-restaurants" title="Refresh">↻</button></div>
             <div class="search-row"><input id="restaurant-search" placeholder="Restaurant or cuisine"><button class="search-button" id="search-restaurants">⌕</button></div>
+            <div class="category-strip" aria-label="Browse cuisines">
+              <button type="button" class="category-chip" data-cuisine="South Indian">South Indian</button>
+              <button type="button" class="category-chip" data-cuisine="North Indian">North Indian</button>
+              <button type="button" class="category-chip" data-cuisine="Chinese">Chinese</button>
+              <button type="button" class="category-chip" data-cuisine="Biryani">Biryani</button>
+              <button type="button" class="category-chip" data-cuisine="Pizza">Pizza</button>
+              <button type="button" class="category-chip" data-cuisine="Burgers">Burgers</button>
+              <button type="button" class="category-chip" data-cuisine="Desserts">Desserts</button>
+            </div>
             <div id="restaurants" class="restaurant-list"><div class="loading">Finding good things…</div></div>
           </section>
           <section class="panel orders-panel" id="orders-section">

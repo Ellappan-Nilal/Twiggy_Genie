@@ -514,12 +514,10 @@ async function runLocalGenie(req, res, key, input) {
       return reply("I couldn’t find an open dish matching those constraints in your city and dietary profile. Try a higher budget or a longer delivery window.");
     }
     event(res, "recommendations", { items: context.recommendations });
-    const picks = context.recommendations.map((item) =>
-      `${item.name} at ${item.restaurantName} · ₹${item.price} · about ${item.eta} min`).join("\n");
     const allergyNote = explicitAllergens.length
-      ? ` I excluded dishes listing ${[...new Set(explicitAllergens)].join(", ")}.`
+      ? `I excluded dishes listing ${[...new Set(explicitAllergens)].join(", ")}. `
       : "";
-    reply(`Here are safe options from open restaurants:\n${picks}${allergyNote}\nChoose Add to Cart on a dish card when you’re ready.`);
+    reply(`${allergyNote}Choose an Add button to put a dish in your cart.`);
   } catch (error) {
     event(res, "error", { error: error instanceof Error ? error.message : String(error) });
     res.end();

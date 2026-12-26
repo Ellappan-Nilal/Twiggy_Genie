@@ -19,10 +19,24 @@ function applyTheme(theme) {
   toggle.setAttribute("aria-pressed", String(isDark));
   toggle.setAttribute("aria-label", `Switch to ${isDark ? "light" : "dark"} theme`);
   $("#theme-label").textContent = `Switch to ${isDark ? "light" : "dark"}`;
-  document.querySelector('meta[name="theme-color"]').content = isDark ? "#171c19" : "#fff9f0";
+  document.querySelector('meta[name="theme-color"]').content = isDark ? "#100b1d" : "#f5f0fb";
 }
 
-applyTheme(localStorage.getItem("twiggy-theme") === "dark" ? "dark" : "light");
+applyTheme(localStorage.getItem("twiggy-theme") === "light" ? "light" : "dark");
+
+const foodPhotos = [
+  "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1563379091339-03246963d96c?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1567188040759-fb8a883dc6d8?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1565299624946-b28f40a0ae38?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=600&q=80",
+  "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=600&q=80"
+];
+
+function foodPhotoFor(value) {
+  const hash = [...String(value)].reduce((sum, character) => sum + character.charCodeAt(0), 0);
+  return foodPhotos[hash % foodPhotos.length];
+}
 
 function setMenuOpen(isOpen) {
   $("#app-menu").classList.toggle("hidden", !isOpen);
@@ -47,6 +61,39 @@ $("#app-menu").addEventListener("click", (event) => {
     setMenuOpen(false);
     openProfile();
   }
+});
+
+$(".workspace").addEventListener("click", (event) => {
+  const targetButton = event.target.closest("[data-menu-target]");
+  if (targetButton) {
+    document.getElementById(targetButton.dataset.menuTarget)
+      .scrollIntoView({ behavior: "smooth", block: "start" });
+    document.querySelectorAll(".sidebar-link, .top-nav-link").forEach((link) => {
+      link.classList.toggle("active", link.dataset.menuTarget === targetButton.dataset.menuTarget);
+    });
+    return;
+  }
+  if (event.target.closest('[data-menu-action="profile"]')) openProfile();
+});
+
+$(".top-nav").addEventListener("click", (event) => {
+  const targetButton = event.target.closest("[data-menu-target]");
+  if (!targetButton) return;
+  document.getElementById(targetButton.dataset.menuTarget)
+    .scrollIntoView({ behavior: "smooth", block: "start" });
+  document.querySelectorAll(".sidebar-link, .top-nav-link").forEach((link) => {
+    link.classList.toggle("active", link.dataset.menuTarget === targetButton.dataset.menuTarget);
+  });
+});
+
+$("#sidebar-profile-button").addEventListener("click", openProfile);
+
+$("#new-conversation").addEventListener("click", () => {
+  conversationId = crypto.randomUUID();
+  pendingToolTraces.clear();
+  $("#chat").replaceChildren();
+  appendMessage("genie", "Hey! I’m Genie ✨\n\nYour personal food assistant is ready.\n\nTell me what you’re craving, and I’ll find delicious options that fit your preferences.");
+  $("#message").focus();
 });
 
 document.addEventListener("click", (event) => {
@@ -109,6 +156,10 @@ function showApp(profile) {
   authRoot.classList.add("hidden");
   appRoot.classList.remove("hidden");
   $("#profile-chip").textContent = `${profile.profile.diet} · ${profile.profile.city}`;
+  $("#location-label").textContent = profile.profile.city;
+  $("#sidebar-user-name").textContent = profile.email?.split("@")[0] || "Your profile";
+  $("#sidebar-user-city").textContent = `${profile.profile.diet} · ${profile.profile.city}`;
+  $("#sidebar-user-avatar").textContent = (profile.email || "T").charAt(0).toUpperCase();
   loadHealth();
   loadCart();
   loadOrders();
@@ -255,6 +306,7 @@ async function loadOrders() {
 
 function renderCart(cart) {
   $("#cart-count").textContent = cart.itemCount;
+  $("#sidebar-cart-count").textContent = cart.itemCount;
   $("#cart-subtotal").textContent = `₹${cart.subtotal}`;
   $("#checkout-button").disabled = cart.items.length === 0;
   const container = $("#cart-items");
@@ -277,9 +329,42 @@ function renderCart(cart) {
     detail.append(name, restaurant);
     const price = document.createElement("strong");
     price.textContent = `₹${item.price * item.quantity}`;
+    const quantity = document.createElement("div");
+    quantity.className = "cart-quantity";
+    const decrement = document.createElement("button");
+    decrement.type = "button";
+    decrement.textContent = "−";
+    decrement.setAttribute("aria-label", `Remove one ${item.name}`);
+    decrement.addEventListener("click", async () => {
+      try {
+        await request(`/api/cart/items/${encodeURIComponent(item.dishId)}`, {
+          method: "DELETE",
+          body: JSON.stringify({ quantity: 1 })
+        });
+        $("#preview").classList.add("hidden");
+        await loadCart();
+      } catch (error) { showToast(error.message); }
+    });
+    const count = document.createElement("span");
+    count.textContent = item.quantity;
+    const increment = document.createElement("button");
+    increment.type = "button";
+    increment.textContent = "+";
+    increment.setAttribute("aria-label", `Add one ${item.name}`);
+    increment.addEventListener("click", async () => {
+      try {
+        await request("/api/cart/items", {
+          method: "POST",
+          body: JSON.stringify({ dishId: item.dishId, quantity: 1 })
+        });
+        $("#preview").classList.add("hidden");
+        await loadCart();
+      } catch (error) { showToast(error.message); }
+    });
+    quantity.append(decrement, count, increment);
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.textContent = "Remove";
+    remove.textContent = "Remove item";
     remove.addEventListener("click", async () => {
       try {
         await request(`/api/cart/items/${encodeURIComponent(item.dishId)}`, { method: "DELETE" });
@@ -287,7 +372,7 @@ function renderCart(cart) {
         await loadCart();
       } catch (error) { showToast(error.message); }
     });
-    row.append(detail, price, remove);
+    row.append(detail, price, quantity, remove);
     container.append(row);
   }
 }
@@ -461,6 +546,12 @@ async function loadRestaurants(query = "") {
     for (const restaurant of restaurants.slice(0, 12)) {
       const card = document.createElement("div");
       card.className = "restaurant-card";
+      const cover = document.createElement("img");
+      cover.className = "restaurant-cover";
+      cover.src = foodPhotoFor(restaurant.cuisine + restaurant.name);
+      cover.alt = `${restaurant.cuisine} food`;
+      cover.loading = "lazy";
+      cover.onerror = () => cover.classList.add("image-unavailable");
       const info = document.createElement("div");
       const title = document.createElement("h3");
       title.textContent = restaurant.name;
@@ -474,7 +565,7 @@ async function loadRestaurants(query = "") {
       button.className = "button primary";
       button.textContent = "Menu";
       button.addEventListener("click", () => showMenu(restaurant.id, restaurant.name));
-      card.append(info, button);
+      card.append(cover, info, button);
       list.append(card);
     }
   } catch (error) {
@@ -485,6 +576,12 @@ async function loadRestaurants(query = "") {
 $("#search-restaurants").addEventListener("click", () => loadRestaurants($("#restaurant-search").value.trim()));
 $("#refresh-restaurants").addEventListener("click", () => loadRestaurants());
 $("#refresh-orders").addEventListener("click", loadOrders);
+$("#explore-section").addEventListener("click", (event) => {
+  const category = event.target.closest(".category-chip");
+  if (!category) return;
+  $("#restaurant-search").value = category.dataset.cuisine;
+  loadRestaurants(category.dataset.cuisine);
+});
 $("#restaurant-search").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
     event.preventDefault();
@@ -498,22 +595,40 @@ async function showMenu(id, name) {
     const chat = $("#chat");
     appendMessage("genie", `Menu · ${name}\nChoose a dish to add. Genie has hidden items that don't match your safety profile.`);
     const panel = document.createElement("div");
-    panel.className = "trace";
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = `${menu.items.length} safe menu items`;
-    const body = document.createElement("div");
-    for (const dish of menu.items.slice(0, 12)) {
-      const row = document.createElement("div");
-      row.className = "restaurant-card";
+    panel.className = "menu-results";
+    const heading = document.createElement("div");
+    heading.className = "menu-results-heading";
+    const title = document.createElement("span");
+    title.textContent = `${name} · safe menu`;
+    const total = document.createElement("small");
+    total.textContent = `${menu.items.length} dishes`;
+    heading.append(title, total);
+    panel.append(heading);
+    for (const dish of menu.items) {
+      const row = document.createElement("article");
+      row.className = "menu-dish-card";
+      const visual = document.createElement("div");
+      visual.className = "menu-dish-visual";
+      const image = document.createElement("img");
+      image.src = foodPhotoFor(dish.name);
+      image.alt = dish.name;
+      image.loading = "lazy";
+      image.onerror = () => image.classList.add("image-unavailable");
+      const icon = document.createElement("span");
+      icon.className = "menu-dish-icon";
+      icon.textContent = dish.veg ? "🥗" : "🍲";
+      visual.append(image, icon);
       const text = document.createElement("div");
-      const title = document.createElement("h3");
-      title.textContent = dish.name;
+      const dishName = document.createElement("h3");
+      dishName.textContent = dish.name;
       const meta = document.createElement("p");
-      meta.textContent = `₹${dish.price} · spice ${dish.spiceLevel}/5 · ${dish.prepTime} min`;
-      text.append(title, meta);
+      const dietLabel = dish.jainFriendly ? "Jain-friendly" : dish.veg ? "Vegetarian" : "Non-vegetarian";
+      const allergens = dish.allergens?.length ? `Allergens: ${dish.allergens.join(", ")}` : "No listed allergens";
+      meta.textContent = `₹${dish.price} · ★ ${dish.rating} · ${dietLabel} · spice ${dish.spiceLevel}/5 · prep ${dish.prepTime} min · ${allergens}`;
+      text.append(dishName, meta);
       const add = document.createElement("button");
       add.className = "button primary";
+      add.type = "button";
       add.textContent = "Add";
       add.addEventListener("click", async () => {
         try {
@@ -523,11 +638,9 @@ async function showMenu(id, name) {
           showToast(`${dish.name} added`);
         } catch (error) { showToast(error.message); }
       });
-      row.append(text, add);
-      body.append(row);
+      row.append(visual, text, add);
+      panel.append(row);
     }
-    details.append(summary, body);
-    panel.append(details);
     chat.append(panel);
     chat.scrollTop = chat.scrollHeight;
   } catch (error) { showToast(error.message); }
@@ -640,6 +753,10 @@ function appendTrace(name, input, result) {
   return details;
 }
 
+function isInternalCatalogueTrace(name) {
+  return name === "search_restaurants" || name === "get_menu";
+}
+
 function appendRecommendations(items, afterMessage) {
   const list = document.createElement("div");
   list.className = "recommendation-list";
@@ -652,18 +769,38 @@ function appendRecommendations(items, afterMessage) {
   for (const item of uniqueItems.values()) {
     const card = document.createElement("article");
     card.className = "recommendation-card";
+    const visual = document.createElement("div");
+    visual.className = "recommendation-visual";
+    const image = document.createElement("img");
+    image.src = foodPhotoFor(item.name + item.restaurantName);
+    image.alt = item.name;
+    image.loading = "lazy";
+    image.onerror = () => image.classList.add("image-unavailable");
     const icon = document.createElement("span");
     icon.className = "recommendation-icon";
     icon.textContent = item.veg ? "🥗" : "🍲";
+    visual.append(image, icon);
     const content = document.createElement("div");
     content.className = "recommendation-content";
     const name = document.createElement("strong");
     name.textContent = item.name;
     const restaurant = document.createElement("span");
     restaurant.textContent = `${item.restaurantName} · ★ ${item.rating} · ${item.eta} min`;
+    const tags = document.createElement("div");
+    tags.className = "recommendation-tags";
+    const dietLabel = item.jainFriendly
+      ? "Jain-friendly"
+      : item.veg
+        ? "Vegetarian"
+        : "Non-vegetarian";
+    for (const label of [dietLabel, `🌶 ${item.spiceLevel}/5`, `◷ ${item.prepTime} min`]) {
+      const tag = document.createElement("span");
+      tag.textContent = label;
+      tags.append(tag);
+    }
     const detail = document.createElement("small");
-    detail.textContent = `${item.veg ? "Vegetarian" : "Non-vegetarian"} · spice ${item.spiceLevel}/5 · ${item.allergens.length ? `allergens: ${item.allergens.join(", ")}` : "no listed allergens"}`;
-    content.append(name, restaurant, detail);
+    detail.textContent = item.allergens.length ? `Allergens: ${item.allergens.join(", ")}` : "No listed allergens";
+    content.append(name, restaurant, tags, detail);
     const action = document.createElement("div");
     action.className = "recommendation-action";
     const price = document.createElement("strong");
@@ -689,7 +826,7 @@ function appendRecommendations(items, afterMessage) {
       }
     });
     action.append(price, add);
-    card.append(icon, content, action);
+    card.append(visual, content, action);
     list.append(card);
   }
   const chat = $("#chat");
@@ -762,11 +899,13 @@ async function submitMessage(text) {
           accumulated += payload.text;
           assistantBubble.textContent = accumulated;
         } else if (eventName === "tool") {
+          if (isInternalCatalogueTrace(payload.name)) continue;
           pendingToolTraces.set(payload.name, {
             trace: appendTrace(payload.name, payload.input),
             input: payload.input
           });
         } else if (eventName === "tool_result") {
+          if (isInternalCatalogueTrace(payload.name)) continue;
           const pending = pendingToolTraces.get(payload.name);
           if (pending) {
             updateToolTrace(pending.trace, payload.name, pending.input, payload.result);
@@ -789,8 +928,12 @@ async function submitMessage(text) {
         }
       }
     }
-    if (recommendations) appendRecommendations(recommendations, assistantBubble.parentElement);
-    if (!accumulated) assistantBubble.remove();
+    if (recommendations) {
+      appendRecommendations(recommendations, assistantBubble.parentElement);
+      assistantBubble.remove();
+    } else if (!accumulated) {
+      assistantBubble.remove();
+    }
   } catch (error) {
     assistantBubble.textContent = error.message;
     showToast(error.message);
